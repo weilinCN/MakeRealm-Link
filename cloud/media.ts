@@ -65,7 +65,7 @@ async function download(req:Request,env:any,mid:number,uid:number) {
   return new Response(object.body,{status,headers});
 }
 
-async function parse(req:Request) {
+async function parse(req:Request,secure:boolean) {
   const type=req.headers.get("content-type")||"";
   const multipart=type.startsWith("multipart/form-data");
   if(!multipart&&!type.startsWith("application/json")) fail("不支持的消息类型",415);
@@ -107,7 +107,9 @@ async function parse(req:Request) {
   if(file && (!file.size||file.size>MAX)) fail("附件不能为空，且不能超过 20 MiB",413);
   if(!data||typeof data!=="object"||typeof(data.text??"")!=="string") fail("无效消息");
   const text=(data.text??"").trim();
-  if((!text&&!file)||text.length>8000) fail("请输入消息或选择附件，文字最多 8000 字");
+  if((!text&&!file)||text.length>(secure?52000:8000)) fail("请输入消息或选择附件，文字最多 8000 字");
+  if(secure&&(!/^MRL1\.[A-Za-z0-9_-]{40,51995}$/.test(text)||(file&&file.name!=="sealed.bin")))fail("此群仅接受端到端加密消息，请更新客户端");
+  if(!secure&&file&&/\.(?:exe|com|scr|msi|cmd|cpl|hta|apk|bat|pif|ps1|vbs|vbe|js|jse|lnk|url|reg|wsf|iso|dmg|jar|appx|dll|sh|docm|xlsm|pptm)[.\s]*$/i.test(file.name))fail("不支持发送可执行附件");
   const nonce=data.nonce||crypto.randomUUID();
   if(typeof nonce!=="string"||!/^[-\w.]{1,100}$/.test(nonce)) fail("消息编号无效");
   const reply=data.replyId?id(data.replyId):null;
@@ -115,12 +117,12 @@ async function parse(req:Request) {
   return {text,nonce,reply,ai,file};
 }
 
-async function send(req:Request,env:any,rid:number,uid:number) {
+async function send(req:Request,env:any,rid:number,uid:number,secure:boolean) {
   const db=env.DB;
-  const {text,nonce,reply,ai,file}=await parse(req);
+  const {text,nonce,reply,ai,file}=await parse(req,secure);
   const size=file?.size??null;
   const name=file?(Array.from(file.name.split(/[\\/]/).pop()!.replace(/[\p{Cc}\p{Cf}]/gu,"").trim()).slice(0,180).join("")||"附件"):null;
-  const type=file?await mime(file):null;
+  const type=file?(secure?'application/octet-stream':await mime(file)):null;
   if(reply&&!await db.prepare("SELECT 1 FROM messages WHERE rid=? AND id=?").bind(rid,reply).first()) fail("引用消息不存在");
   const prior=async()=>{
     const m=await db.prepare(SELECT+"WHERE m.rid=? AND m.uid=? AND m.nonce=? AND "+MEMBER).bind(rid,uid,nonce,rid,uid).first();
@@ -153,8 +155,9 @@ export async function media(req:Request,env:any,path:string,uid:number):Promise<
   const room=/^\/api\/rooms\/(\d+)\/messages$/.exec(path);
   if(!room) fail("未知接口",404);
   const rid=id(room[1]);
-  if(!await env.DB.prepare("SELECT 1 FROM members WHERE rid=? AND uid=?").bind(rid,uid).first()) fail("无权访问",403);
-  if(req.method==="POST") return send(req,env,rid,uid);
+  const rights=await env.DB.prepare("SELECT r.key_id FROM members s JOIN rooms r ON r.id=s.rid WHERE s.rid=? AND s.uid=?").bind(rid,uid).first();
+  if(!rights) fail("无权访问",403);
+  if(req.method==="POST") return send(req,env,rid,uid,!!rights.key_id);
   if(req.method!=="GET") fail("方法不支持",405);
   const query=new URL(req.url).searchParams;
   const after=query.has("after");
@@ -165,4 +168,3 @@ export async function media(req:Request,env:any,path:string,uid:number):Promise<
   const page=results.slice(0,80);
   return Response.json({messages:(after?page:page.reverse()).map(message),more:results.length>80});
 }
-

@@ -1,0 +1,3 @@
+download/*.exe binary
+download/*.exe.sig binary
+download/*.exe.pub binary

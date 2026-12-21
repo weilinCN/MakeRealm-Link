@@ -76,6 +76,7 @@ async function api(path,body){
  return data
 }
 function reset(){
+ Vault.clear();visibleMedia.disconnect();
  cloudSession?.stop();cloudSession=null;cloudReady=false;
  $('#remember').checked=false;$('#confirmPwd').value='';$('#user').value='';$('#toast').hidden=true;
  $('#title').textContent=$('#name').textContent=$('#meta').textContent=search.value='';
@@ -147,8 +148,8 @@ $('#access').onsubmit=async e=>{
  const inputs=Array.from($('#access').querySelectorAll('input:enabled,button:enabled'));
  inputs.forEach(b=>b.disabled=true);authFeedback();
  try{
-  const data=await api(register?'register':'login',form);start(data);authEvents?.postMessage('changed');
-  if(register&&!joining)toast('注册成功。可在设置的「账号与安全」中生成恢复码。')
+  const data=await api(register?'register':'login',form);await Identity.login(data,form);
+  if(me&&register&&!joining)toast('注册成功。可在设置的「账号与安全」中生成恢复码。')
  }catch(err){motion($('#access'),'shake');authFeedback(err.message)}
  finally{inputs.forEach(b=>b.disabled=false)}
 };
@@ -175,9 +176,10 @@ function secureForm(title,intro,fields,caption,handle){
  modal(title,form);form.querySelector('input').focus()
 }
 const replacements=()=>[secretField('新密码','newPassword','new-password','15–128 个字符'),secretField('确认新密码','repeated','new-password','再输入一次新密码')];
-$('#forgot').onclick=()=>{
+$('#forgot').onclick=()=>Identity.forgot(recoverCode);
+function recoverCode(){
  const account=field('用户名','resetName','注册时的用户名',$('#user').value.trim());account.lastChild.required=true;account.lastChild.autocomplete='username';
- secureForm('找回账号','使用之前在「账号与安全」中保存的恢复码。重置后，恢复码失效，所有设备退出。若忘记密码且未保存恢复码，目前无法自助找回。',[account,secretField('恢复码','recoveryCode','off','粘贴已保存的恢复码'),...replacements()],'重置密码',async v=>{
+ secureForm('找回账号','使用之前在「账号与安全」中保存的恢复码。重置会退出所有设备，清除两步验证、通行密钥、ChatGPT 关联与旧恢复码。',[account,secretField('恢复码','recoveryCode','off','粘贴已保存的恢复码'),...replacements()],'重置密码',async v=>{
   await api('reset',{username:v.resetName.trim(),code:v.recoveryCode.trim(),newPassword:v.newPassword});
   signedOut('密码已重置，请重新登录并生成新的恢复码。');$('#user').value=v.resetName.trim();$('#pwd').focus()
  })
@@ -188,25 +190,26 @@ async function accountSecurity(){
  const box=el('div','','accountInfo');
  box.append(avatar(me),el('strong',data.username,'grow'),el('small',data.sessions+' 个登录会话'));
  const details=el('p','当前会话到期时间为 '+new Date(data.expires*1000).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})+'。');
+ const factors=()=>Identity.factor(data);
  const current=()=>secretField('当前密码','currentPassword');
- const change=button('修改密码',()=>secureForm('修改密码','保存后，所有设备退出，原恢复码失效。请重新登录并生成新的恢复码。',[current(),...replacements()],'保存并退出',async v=>{
-  await api('account/password',{password:v.currentPassword,newPassword:v.newPassword});
+ const change=button('修改密码',()=>secureForm('修改密码','保存后，所有设备退出，原恢复码失效。请重新登录并生成新的恢复码。',[current(),...factors(),...replacements()],'保存并退出',async v=>{
+  await api('account/password',{totp:v.totp,password:v.currentPassword,newPassword:v.newPassword});
   signedOut('密码已更新，请重新登录。')
  }));
- const recovery=button(data.hasRecovery?'更换恢复码':'生成恢复码',()=>secureForm('账号恢复码','验证当前密码后生成一枚一次性恢复码。旧码立即失效，新码只显示一次。',[current()],'确认生成',async(v,visible)=>{
-  const result=await api('account/recovery',{password:v.currentPassword});
+ const recovery=button(data.hasRecovery?'更换恢复码':'生成恢复码',()=>secureForm('账号恢复码','验证当前密码后生成一枚一次性恢复码。旧码立即失效，新码只显示一次。',[current(),...factors()],'确认生成',async(v,visible)=>{
+  const result=await api('account/recovery',{totp:v.totp,password:v.currentPassword});
   if(!visible()){if(me?.id===before)toast('恢复码已生成。若未保存，请重新生成。');return}
   const code=el('code',result.code,'recoveryValue');
   code.tabIndex=0;
   const save=button('我已保存',()=>dlg.close(),'savedCode','primary');
   modal('保存恢复码',el('p','请将它保存在私人密码管理器中，不要转发。关闭后无法再次查看。'),code,save)
  }));
- const revoke=button('退出其他会话',()=>secureForm('退出其他会话','保留当前会话，其他浏览器和设备将需要重新登录。',[current()],'确认退出其他会话',async(v,visible)=>{
-  await api('account/revoke',{password:v.currentPassword});
+ const revoke=button('退出其他会话',()=>secureForm('退出其他会话','保留当前会话，其他浏览器和设备将需要重新登录。',[current(),...factors()],'确认退出其他会话',async(v,visible)=>{
+  await api('account/revoke',{totp:v.totp,password:v.currentPassword});
   if(visible()){await accountSecurity();toast('其他会话已退出。')}
  }),'revokeSessions','danger');
  revoke.disabled=data.sessions<2;
- modal('账号与安全',box,details,change,recovery,el('p',data.hasRecovery?'已设置一次性恢复码。':'还没有恢复码。忘记密码时，需用它找回账号。'),revoke)
+ modal('账号与安全',box,details,...Identity.extras(data),change,recovery,el('p',data.hasRecovery?'已设置一次性恢复码。':'还没有恢复码。忘记密码时，需用它找回账号。'),revoke)
 }
 let accountSequence=0;
 function start(data){
@@ -256,7 +259,7 @@ function syncCloud(){
     while(lastId>cursor){
      const page=await api('rooms/'+id+'/messages?after='+cursor);if(stopped)return;
      if(!page.messages.length)break;
-     for(const m of page.messages)if(m.id<=lastId)receive(m);
+     for(const m of page.messages)if(m.id<=lastId)await receive(m);
      const next=page.messages.at(-1).id;
      if(!page.more||next<=cursor)break;
      cursor=next
@@ -349,7 +352,7 @@ function nav(){
   b.dataset.rid=String(r.id);if(active?.id===r.id)b.setAttribute('aria-current','true');
   const m=latest(r),top=row(el('strong',r.name)),s=states.get(r.id),draftText=active?.id!==r.id&&(s?.text||s?.file?.name);
   if(m)top.append(el('time',clock(m.time)));
-  let preview=m?(m.ai?'AI · ':'')+(m.user.id===me.id?'我':m.user.username)+'：'+(m.text||mediaName(m.file)):'还没有消息';
+  let preview=m&&r.keyId?'加密消息':m?(m.ai?'AI · ':'')+(m.user.id===me.id?'我':m.user.username)+'：'+(m.text||mediaName(m.file)):'还没有消息';
   const sub=row(el('small',draftText?'草稿 · '+draftText:preview));
   if(draftText)sub.firstChild.classList.add('draftHint');
   if(unread.get(r.id))sub.append(el('span',Math.min(unread.get(r.id),99)+(unread.get(r.id)>99?'+':''),'badge'));
@@ -403,19 +406,54 @@ $('#portrait').onclick=pickAvatar;
 $('#filter').oninput=nav;
 $('#new').onclick=()=>modal('新对话',button('创建群聊',()=>group(false),'make','primary'),button('输入邀请码',()=>group(true),'usecode'));
 $('#create').onclick=()=>group(false);$('#join').onclick=()=>group(true);
+function parts(value){
+ const text=value.trim();
+ if(text.includes('://')&&!text.startsWith(location.origin+'/#join='))throw Error('请在邀请链接对应的网站打开。');
+ const split=text.split('#join=').pop().split('.');
+ if(split.length>2||split.length===2&&!/^[\w-]{43}$/.test(split[1]))throw Error('邀请不完整，请重新复制整条链接。');
+ return split
+}
 function group(join){
- const f=field(join?'邀请码':'群聊名称',join?'invite':'roomname',join?'粘贴邀请码或邀请链接':'例如，创意工作室',join?joining:'');
+ const f=field(join?'邀请码':'群聊名称',join?'invite':'roomname',join?'粘贴完整邀请链接或邀请码':'例如，创意工作室',join?joining:'');
+ const enabled=cloud&&!join,check=el('input');check.type='checkbox';check.checked=enabled;check.id='encrypted';
+ const option=el('label','','secureOption');option.append(check,el('span','端到端加密'));
+ const detail=el('p',cloud?(join?'加密群的完整邀请中包含群密钥，请仅通过可信渠道获取。':'密钥保存在本机。请备份完整邀请，换设备时需要用它解锁。'):warning);
+ check.onchange=()=>detail.textContent=check.checked?'密钥保存在本机。请备份完整邀请，换设备时需要用它解锁。':'普通群的消息和附件可由服务端读取。';
  const i=f.querySelector('input');const b=action(join?'确认加入':'创建',async()=>{
-  const name=i.value.trim(),invite=name.split('#join=').pop();
-  if(!name)return i.focus();
-  if(join&&name.includes('://')&&!name.startsWith(location.origin+'/#join='))throw Error('请先打开邀请链接对应的团队服务，再加入群聊。');
-  const prior=rooms;const data=await api(join?'join':'rooms',join?{invite}:{name});
+  const name=i.value.trim();if(!name)return i.focus();
+  const uid=me.id,[invite,shared]=join?parts(name):['',''];
+  const fresh=enabled&&check.checked?await Vault.create():null;
+  if(!me||me.id!==uid)return;
+  const prior=rooms;const data=await api(join?'join':'rooms',join?{invite}:{name,keyId:fresh?.keyId});
   let r=data.rooms.find(r=>r.id===data.selectedRoom)||data.rooms.find(r=>!prior.some(old=>old.id===r.id))||data.rooms.find(r=>r.invite===invite);
-  if(!join&&!r)r=data.rooms.filter(r=>r.name===name&&r.owner===me.id).at(-1);
+  if(!join&&!r)r=data.rooms.filter(r=>r.name===name&&r.owner===uid).at(-1);
+  const key=fresh?.key||shared;
+  if((fresh&&r?.keyId!==fresh.keyId)||(shared&&!r?.keyId))throw Error('未确认此群的加密状态，已阻止发送。');
+  if(key)try{await Vault.save(uid,r,key)}catch(e){
+   if(fresh){
+    const backup=field('群密钥','rescue','',key);backup.lastChild.readOnly=true;
+    modal('请先保存群密钥',el('p','浏览器未能保存密钥，请复制后在支持本地存储的设备上解锁。'),backup,button('复制密钥',()=>copy(key)));update(data);return
+   }
+   throw e
+  }
+  if(me?.id!==uid)return;
   update(data);dlg.close();joining='';if(location.hash)history.replaceState(null,'','/');
-  if(r)openRoom(r);else toast('已加入，请从群聊列表打开')
+  if(r)openRoom(r);else toast('请从会话列表打开群聊')
  },'confirm');
- modal(join?'加入群聊':'创建群聊',f,el('p',cloud?(join?'加入后即可查看群聊记录。':'创建后可从成员列表分享邀请码。'):warning),b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
+ modal(join?'加入群聊':'创建群聊',f,...(enabled?[option]:[]),detail,b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
+}
+$('#unlockRoom').onclick=()=>{
+ const r=active,uid=me.id,f=field('完整邀请链接或群密钥','roomSecret','粘贴邀请或备份');f.lastChild.type='password';f.lastChild.autocomplete='off';
+ modal('解锁群聊',el('p','请向群主索取完整邀请，或在已解锁的设备上打开群成员面板备份密钥。'),f,action('解锁',async()=>{
+  await Vault.save(uid,r,parts(f.lastChild.value).at(-1));if(active?.id!==r.id||me?.id!==uid)return;
+  dlg.close();openRoom(r)
+ },'confirm'))
+};
+async function roomLock(r){
+ $('#locked').hidden=true;$('#dock').hidden=!!r.keyId;
+ if(!r.keyId)return;
+ try{const ok=await Vault.has(me.id,r);if(active?.id===r.id){$('#dock').hidden=!ok;$('#locked').hidden=ok;if(ok)resize()}}
+ catch(e){if(active?.id===r.id){$('#locked').hidden=false;toast(e)}}
 }
 $('#prefs').onclick=()=>{
  const controls=[themes(),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
@@ -428,7 +466,10 @@ $('#prefs').onclick=()=>{
  if(desktop()?.pin)controls.push(action('切换窗口置顶',async()=>toast(await desktop().pin()?'已置顶':'已取消置顶'),'pin','secondary'));
  if(cloud)controls.push(el('p','每个附件最多 20 MB，每个账号可存储 128 MB 附件。'));
  if(!cloud&&desktop()?.switch_server)controls.push(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
- controls.push(action('退出登录',async()=>{await api('logout',{});signedOut()},'logout','danger'));
+ controls.push(action('退出登录',async()=>{
+  const result=await api('logout',{});signedOut();
+  if(window.MRL_SIWC&&result?.signOutSite)window.top.location.replace('/signout-with-chatgpt?return_to=%2F')
+ },'logout','danger'));
  modal(me.username,...controls)
 };
 function confirmAction(title,detail,fn){
@@ -438,12 +479,21 @@ async function copy(text){
  try{await navigator.clipboard.writeText(text)}catch{const input=el('textarea');panel.append(input);input.value=text;input.select();const ok=document.execCommand('copy');input.remove();if(!ok)return toast('请手动选择复制')}
  toast('已复制')
 }
-$('#members').onclick=()=>{
+$('#members').onclick=async()=>{
  const r=active,owner=r.owner===me.id,items=[];
+ let key;
+ if(r.keyId){
+  try{key=await Vault.key(me.id,r)}catch(e){return toast(e)}
+  if(active?.id!==r.id)return;
+  items.push(el('p','此群已端到端加密。请私下保存群密钥。移除成员或重置邀请码不会更换密钥，若密钥泄露请新建加密群。'));
+  if(key)items.push(button('备份群密钥',()=>{const f=field('群密钥','backupKey','',key);f.lastChild.readOnly=true;modal('备份群密钥',el('p','保存在私人密码管理器中。清除站点数据或更换设备后，需要它来解锁。'),f,button('复制群密钥',()=>copy(key)))}))
+ }
+ const invite=r.invite+(key?'.'+key:'');
  const change=async(op,id)=>{const data=await api('rooms/'+r.id+'/'+op,{userId:id});update(data);dlg.close()};
- if(owner){
-  const code=field('邀请码','code','',r.invite);code.lastChild.readOnly=true;
-  items.push(code,el('p',local&&!cloud?warning:'持码者可加入并查看历史消息，请私下分享。'),row(button('复制邀请码',()=>copy(r.invite)),button('复制邀请链接',()=>copy(location.origin+'/#join='+r.invite))),
+ if(owner&&(!r.keyId||key)){
+  const code=field(r.keyId?'加密邀请':'邀请码','code','',invite);code.lastChild.readOnly=true;
+  if(key){code.lastChild.type='password';code.lastChild.autocomplete='off'}
+  items.push(code,el('p',local&&!cloud?warning:'持码者可加入并查看历史消息，请私下分享。'),row(button('复制邀请码',()=>copy(invite)),button('复制邀请链接',()=>copy(location.origin+'/#join='+invite))),
   button('重置邀请码',()=>confirmAction('重置邀请码','旧邀请码和链接将立即失效。',()=>change('rotate'))))
  }
  for(const u of r.members){
@@ -462,13 +512,63 @@ $('#back').onclick=()=>{
  back();LinkMotion.animate($('aside'),[{transform:'translateX(-18px)',opacity:.4},{transform:'none',opacity:1}],280)
 };
 function meta(){
- $('#title').textContent=active.name;
- $('#meta').textContent=active.members.length+' 位成员'+((cloud?cloudReady:ws?.readyState===1)?'':' · 正在连接…');
+ $('#title').textContent=active.name;$('#roomName').classList.toggle('encrypted',!!active.keyId);
+ $('#meta').textContent=active.members.length+' 位成员'+(active.keyId?' · 端到端加密':cloud?' · 普通群':'')+((cloud?cloudReady:ws?.readyState===1)?'':' · 正在连接…');
  const stack=$('#stack'),signature=active.members.slice(0,3).map(m=>m.id+'.'+m.avatar).join('/');
  if(stack.dataset.signature!==signature){stack.dataset.signature=signature;stack.replaceChildren(...active.members.slice(0,3).map(m=>avatar(m)))}
 }
+const riskyName=name=>/\.(exe|scr|bat|cmd|ps1|msi|dll|cpl|vbs|vbe|sh|jse?|com|pif|reg|jar|iso|appx|dmg|hta|lnk|url|docm|xlsm|pptm|apk|wsf)[.\s]*$/i.test(name)||/[\u202a-\u202e\u2066-\u2069]/.test(name);
+async function localScan(blob){
+ if(!desktop()?.scan_attachment||blob.size>20*1048576)return 'unavailable';
+ try{
+  const encoded=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(blob)
+  });
+  return (await desktop().scan_attachment(encoded,blob.size)).status
+ }catch{return 'unavailable'}
+}
+async function checkUpload(file){
+ if(riskyName(file.name))throw Error('不能发送可执行文件或带有隐藏方向标记的文件。');
+ const result=await localScan(file);
+ if(result==='blocked')throw Error('系统安全检查未通过，已阻止发送。');
+ if(result!=='clean')toast('当前环境未完成病毒扫描，请仅分享可信附件。')
+}
+const toLoad=new WeakMap();
+const visibleMedia=new IntersectionObserver(entries=>{
+ for(const entry of entries)if(entry.isIntersecting){
+  visibleMedia.unobserve(entry.target);toLoad.get(entry.target)?.()
+ }
+},{rootMargin:'120px'});
+function mediaSource(node,file,immediate=false){
+ const r=active,uid=me.id;
+ if(!r.keyId){node.src=file.url;return}
+ const read=()=>Vault.url(uid,r,file).then(url=>{
+   if(node.isConnected&&me?.id===uid&&active?.id===r.id)node.src=url
+ }).catch(()=>{if(node.isConnected){node.alt='附件无法解密';node.title=node.alt}});
+ if(immediate)read();else{toLoad.set(node,read);visibleMedia.observe(node)}
+}
+function downloadTarget(a,file){
+ const r=active,uid=me.id;
+ a.href=r.keyId?'#':file.url;
+ a.onclick=async e=>{
+  e.preventDefault();if(riskyName(file.name))return toast('已拦截高风险文件类型。');
+  try{
+   const target=r.keyId?await Vault.url(uid,r,file):file.url;
+   if(me?.id!==uid||active?.id!==r.id)return;
+   if(desktop()?.scan_attachment){
+    const res=await fetch(target);if(!res.ok)throw Error('无法获取附件。');
+    const blob=await res.blob(),result=await localScan(blob);
+    if(result==='blocked')throw Error('系统已阻止此附件。');
+    if(result!=='clean'&&!confirm('本机未能完成病毒扫描。确认信任来源并下载此文件？'))return;
+    if(me?.id!==uid||active?.id!==r.id)return;
+    const href=URL.createObjectURL(blob);save(href);setTimeout(()=>URL.revokeObjectURL(href),60000)
+   }else{toast('网页端不提供病毒扫描，请仅打开可信附件。');save(target)}
+  }catch(err){toast(err)}
+ };
+ function save(href){const link=el('a');link.href=href;link.download=file.name;link.click()}
+}
 function fileLink(f){
- const a=el('a');a.download=f.name;a.href=f.url;a.title='下载 '+f.name;
+ const a=el('a');a.download=f.name;downloadTarget(a,f);a.title='下载 '+f.name;
  if(f.mime.startsWith('image/')||f.mime.startsWith('video/')){
   a.className='overlayDownload';icon(a,'download');return a
  }
@@ -478,9 +578,9 @@ function fileLink(f){
 }
 function viewAsset(f,item){
  const isImage=f.mime.startsWith('image/'),v=el(isImage?'img':'video');
- v.src=f.url;v.alt=f.name;
+ mediaSource(v,f,true);v.alt=f.name;
  if(isImage){v.onclick=()=>LinkMotion.dismiss(dlg)}else{v.controls=true;v.playsInline=true}
- const link=el('a','下载原件 · '+size(f.size));link.download=f.name;link.href=f.url;link.className='original';
+ const link=el('a','下载原件 · '+size(f.size));link.download=f.name;downloadTarget(link,f);link.className='original';
  const extra=item?[button('回复这张图片',()=>{dlg.close();if(item.isConnected)item.querySelector('.reply').click()})]:[];
  modal(f.name,v,link,...extra);
  if(isImage&&item)LinkMotion.zoom(dlg,v,item.querySelector("img"))
@@ -496,7 +596,7 @@ function library(){
    if(category==='file')grid.append(fileLink(f));
    else{
     const b=button('',()=>viewAsset(f),'','tile');b.title=f.name;
-    if(category==='image'){const img=el('img');img.alt=f.name;img.loading='lazy';img.src=f.url;b.append(img)}
+    if(category==='image'){const img=el('img');img.alt=f.name;img.loading='lazy';mediaSource(img,f);b.append(img)}
     else{icon(b,'play');b.append(el('small',f.name))}
     grid.append(b)
    }
@@ -543,7 +643,7 @@ function openRoom(r){
  active=r;epoch++;messages=[];more=false;unread.delete(r.id);
  $('#room').hidden=false;$('#welcome').hidden=true;$('#lookup').hidden=true;search.value='';
  $('#latest').hidden=true;$('#older').hidden=true;list.replaceChildren(el('p','加载中…'));
- meta();nav();editor();motion($('#roomName'),'arrive');
+ roomLock(r);meta();nav();editor();motion($('#roomName'),'arrive');
  const revision=epoch;
  historyPage().then(()=>{if(epoch===revision)LinkMotion.history(list)}).catch(e=>toast(e))
 }
@@ -561,6 +661,9 @@ async function historyPage(dir=''){
  do{
   const data=await api('rooms/'+room+'/messages'+(dir?'?'+dir+'='+pivot:''));
   if(key!==epoch)return;
+  const r=active;
+  if(r.keyId)data.messages=await Promise.all(data.messages.map(m=>Vault.open(me.id,r,m)));
+  if(key!==epoch)return;
   const h=timeline.scrollHeight,scroll=near();
   if(dir!=='after')more=data.more;
   const map=new Map(messages.map(m=>[m.id,m]));data.messages.forEach(m=>map.set(m.id,m));
@@ -573,7 +676,9 @@ async function historyPage(dir=''){
 }
 $('#older').onclick=guarded($('#older'),()=>historyPage('before'));
 const summary=m=>m.user.username+' · '+(m.text||m.file?.name||'').slice(0,80);
-function receive(m){
+async function receive(m){
+ const r=rooms.find(x=>x.id===m.roomId),id=me?.id;
+ if(r?.keyId){m=await Vault.open(id,r,m);if(me?.id!==id)return}
  if(!me||!rooms.some(r=>r.id===m.roomId))return;
  if(active?.id===m.roomId&&m.user.id===me.id&&states.get(m.roomId)?.nonce===m.nonce)pending.remove();
  if((previews.get(m.roomId)?.id||0)<m.id)previews.set(m.roomId,m);
@@ -615,13 +720,14 @@ function appendMessage(m,prev){
    source.scrollIntoView({block:'center',behavior:LinkMotion.reduced?'instant':'smooth'});motion(source,'flash')
   },'','quote');bubble.append(quote)
  }
+ if(m.locked)bubble.classList.add('sealed');
  if(m.file){
   const f=m.file;bubble.classList.add('withFile');
   if(f.mime.startsWith('image/')){
-   const img=el('img');img.alt=f.name;img.onload=()=>{if(timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight-img.offsetHeight<75)bottom()};img.src=f.url;img.loading='lazy';
+   const img=el('img');img.alt=f.name;img.onload=()=>{if(timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight-img.offsetHeight<75)bottom()};mediaSource(img,f);img.loading='lazy';
    img.tabIndex=0;img.setAttribute('role','button');img.onclick=()=>viewAsset(f,item);img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click()}};bubble.append(img)
   }else if(f.mime.startsWith('video/')){
-   const v=el('video');v.controls=true;v.preload='metadata';v.playsInline=true;v.src=f.url;bubble.append(v)
+   const v=el('video');v.controls=true;v.preload='metadata';v.playsInline=true;mediaSource(v,f);bubble.append(v)
   }
   bubble.append(fileLink(f))
  }
@@ -724,9 +830,9 @@ function attach(f){
 $('#file').onchange=e=>{attach(e.target.files[0]);e.target.value=''};
 draft.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();attach(e.clipboardData.files[0])}};
 document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();if(!dlg.open)attach(e.dataTransfer.files[0])};
-function upload(path,data,s){
+function upload(path,data,s,file){
  return new Promise((resolve,reject)=>{
-  const fd=new FormData();for(const [k,v] of Object.entries(data))fd.append(k,v);fd.append('file',s.file);
+  const fd=new FormData();for(const [k,v] of Object.entries(data))fd.append(k,v);fd.append('file',file);
   const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.setRequestHeader('X-MRL-User',String(me.id));x.responseType='json';x.timeout=300000;
   x.ontimeout=()=>reject(Error('上传超时，请重试'));
   x.upload.onprogress=e=>{if(active&&state()===s&&e.lengthComputable)$('#attachment strong').textContent='上传中 '+Math.round(100*e.loaded/e.total)+'%'};
@@ -742,9 +848,17 @@ $('#composer').onsubmit=async e=>{
  if(s.reply)data.replyId=s.reply.id;
  s.busy=true;LinkMotion.press($('#send'));editor();
  try{
-  const m=await(s.file?upload(path,data,s):api(path,data));
+  const r=active,uid=me.id;
+  if(s.file)await checkUpload(s.file);
+  let payload={...data},file=s.file;
+  if(r.keyId){
+   if(!s.packet||s.packet.nonce!==data.nonce)s.packet={nonce:data.nonce,...await Vault.seal(uid,r,data.text,s.file)};
+   payload.text=s.packet.text;file=s.packet.file
+  }
+  if(me?.id!==uid||states.get(room)!==s)return;
+  const m=await(file?upload(path,payload,s,file):api(path,payload));
   if(states.get(room)!==s)return;
-  receive(m);states.delete(room);
+  await receive(m);states.delete(room);
   if(active?.id===room&&search.value){search.value='';render();bottom()}
  }catch(err){toast(err)}finally{
   s.busy=false;if(active?.id===room){editor();draft.focus()}
@@ -753,7 +867,7 @@ $('#composer').onsubmit=async e=>{
 $('#ai').onclick=()=>{
  const key=epoch,desktopAI=desktop()?.ask;
  const prompt=el('textarea');prompt.id='prompt';prompt.maxLength=8000;prompt.placeholder=desktopAI?'输入给 Codex 的问题…':'粘贴你的 AI 助理提供的回复…';
- const controls=[el('p',desktopAI?'只把下方内容交给本机 Codex。生成后可编辑，仍需你点击发送。':'网页端可粘贴 AI 回复。桌面端还可调用本机 Codex 起草。'),prompt];
+ const controls=[...(active.keyId?[el('p','加密群内容经你确认提交给 Codex 后，将离开本群的加密范围。')]:[]),el('p',desktopAI?'只把下方内容交给本机 Codex。生成后可编辑，仍需你点击发送。':'网页端可粘贴 AI 回复。桌面端还可调用本机 Codex 起草。'),prompt];
  if(desktopAI){
   controls.push(button('填入最近 10 条文字供检查',()=>{prompt.value=(prompt.value+'\n'+messages.slice(-10).map(m=>m.user.username+'：'+m.text).join('\n')).slice(0,8000)}));
   const generate=action('生成草稿',async()=>{
@@ -774,7 +888,8 @@ $('#ai').onclick=()=>{
 const registration=field('团队注册码（如需要）','registrationCode','由服务管理员提供，非群邀请码');
 registration.lastChild.type='password';registration.lastChild.autocomplete='off';
 registration.hidden=true;$('#hint').before(registration);
-api('me').then(start).catch(()=>reset());
+Identity.init();
+api('me').then(start).catch(()=>reset()).then(Identity.returned).catch(e=>toast(e));
 
 // Appearance is a device preference. Never send it to a room.
 const scheme=matchMedia('(prefers-color-scheme: dark)'),minimal=matchMedia('(prefers-reduced-motion: reduce)');

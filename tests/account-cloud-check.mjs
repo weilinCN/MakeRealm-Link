@@ -79,7 +79,8 @@ const s1=await call("register",{username,password});
 const uid=s1.body.user.id;
 assert.match(s1.set,/^__Host-mrl_sid=[\da-f]{64}; Path=\/; HttpOnly; Secure; SameSite=Strict$/);
 const a1=(await get(s1,200,uid)).body;
-assert.deepEqual(a1,{username,expires:a1.expires,sessions:1,hasRecovery:false});
+assert.deepEqual({username:a1.username,expires:a1.expires,sessions:a1.sessions,hasRecovery:a1.hasRecovery},
+  {username,expires:a1.expires,sessions:1,hasRecovery:false});
 assert.ok(a1.expires>=t0+43200 && a1.expires<=time()+43200);
 await get(s1,401,uid+1);
 await get(s1,401,"");

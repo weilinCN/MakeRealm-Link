@@ -1,5 +1,6 @@
 """MakeRealm Link desktop. Shared HTTPS service by default, Shift for local use."""
 import asyncio
+import base64
 import ctypes
 import os
 from pathlib import Path
@@ -20,6 +21,39 @@ CLOUD = 'https://makerealm-link.pristinechant1.chatgpt.site'
 BASE = Path(__file__).resolve().parent
 TITLE = 'MakeRealm Link'
 stop = threading.Event()
+MAX_ATTACHMENT = 20 * 1024 * 1024
+
+
+def _amsi_scan(data: bytes) -> str:
+    """One in-memory scan via the Windows registered antimalware provider."""
+    if sys.platform != 'win32' or not 0 < len(data) <= MAX_ATTACHMENT:
+        return 'unavailable'
+    # LOAD_LIBRARY_SEARCH_SYSTEM32, never resolve an app-local copy of AMSI.
+    lib = ctypes.WinDLL('amsi.dll', winmode=0x800)
+    handle, text = ctypes.c_void_p, ctypes.c_wchar_p
+    lib.AmsiInitialize.argtypes = [text, ctypes.POINTER(handle)]
+    lib.AmsiInitialize.restype = ctypes.c_long
+    lib.AmsiUninitialize.argtypes = [handle]
+    lib.AmsiUninitialize.restype = None
+    lib.AmsiScanBuffer.argtypes = [handle, handle, ctypes.c_ulong, text,
+                                   handle, ctypes.POINTER(ctypes.c_uint)]
+    lib.AmsiScanBuffer.restype = ctypes.c_long
+    context = handle()
+    if lib.AmsiInitialize('MakeRealm Link', ctypes.byref(context)) != 0 or not context.value:
+        return 'unavailable'
+    try:
+        result = ctypes.c_uint(0xFFFFFFFF)
+        # Supply the full length, including embedded NUL bytes in binary files.
+        buffer = ctypes.c_char_p(data)
+        hr = lib.AmsiScanBuffer(context, buffer, len(data), 'attachment',
+                                None, ctypes.byref(result))
+        if hr != 0 or result.value == 0xFFFFFFFF:
+            return 'unavailable'
+        if 0x4000 <= result.value <= 0x4FFF or result.value >= 0x8000:
+            return 'blocked'
+        return 'clean' if result.value in (0, 1) else 'unavailable'
+    finally:
+        lib.AmsiUninitialize(context)
 
 
 def alert(text, question=False):
@@ -45,9 +79,32 @@ class Desktop:
     def __init__(self, home):
         self.home = home
         self._busy = threading.Lock()
+        self._scanning = threading.Lock()
         self._pinned = False
 
+    def scan_attachment(self, encoded, byteLength):
+        """Return only the status. No attachment paths, disk I/O, network calls or logging."""
+        unavailable = {'status': 'unavailable'}
+        if (not isinstance(encoded, str) or type(byteLength) is not int
+                or not 0 < byteLength <= MAX_ATTACHMENT
+                or len(encoded) != 4 * ((byteLength + 2) // 3)
+                or not self._scanning.acquire(False)):
+            return unavailable
+        try:
+            if not window.get_current_url().startswith(self.home + '/'):
+                return unavailable
+            data = base64.b64decode(encoded, validate=True)
+            if len(data) != byteLength:
+                return unavailable
+            return {'status': _amsi_scan(data)}
+        except Exception:
+            return unavailable
+        finally:
+            self._scanning.release()
+
     def pin(self):
+        if not (window.get_current_url() or '').startswith(self.home + '/'):
+            return False
         # Dispatch asynchronously to the WebView2 UI thread.
         from System import Action
         form = window.native
@@ -57,6 +114,8 @@ class Desktop:
         return value
 
     def switch_server(self):
+        if not (window.get_current_url() or '').startswith(self.home + '/'):
+            return False
         if not self._busy.acquire(False):
             return False
         try:

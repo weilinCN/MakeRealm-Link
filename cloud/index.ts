@@ -5,6 +5,13 @@ import css from "./style.css?raw";
 import client from "./app.js?raw";
 import motion from "./motion.js?raw";
 
+import QRCode from 'qrcode/lib/core/qrcode.js';
+import {identity,hosted} from "./identity";
+import {passkeys} from "./passkeys";
+import vault from "./vault.js?raw";
+import keys from "./passkeys.js?raw";
+import security from "./security.js?raw";
+import design from "./design.js?raw";
 import logo from "./link.svg?raw";
 async function route(req:Request,env:any) {
  const url=new URL(req.url), path=url.pathname;
@@ -12,27 +19,40 @@ async function route(req:Request,env:any) {
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css")return new Response(css,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   if(path==="/app.js")return new Response("window.MRL_CLOUD=true;\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   const scripts:Record<string,string>={"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
+   if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.4"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.5"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
  if((origin&&origin!==url.origin)||["same-site","cross-site"].includes(req.headers.get("Sec-Fetch-Site")||""))
    return Response.json({error:"请从本站打开"},{status:403});
  if(req.method==="POST"&&!path.endsWith("/messages")){
-   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>16384)
+   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:16384))
       return Response.json({error:"请检查提交内容"},{status:400});
  }
  if(/^\/api\/(rooms\/\d+\/messages|files\/\d+)$/.test(path))
    return media(req,env,path,await auth(req,env));
+ if(path.startsWith("/api/chatgpt/"))return identity(req,env,path);
+ if(path.startsWith("/api/passkeys/"))return passkeys(req,env,path);
+ if(path==="/api/account/totp/start"){
+   const response=await rooms(req,env,path);
+   if(response?.ok){
+    const data:any=await response.json();
+    const matrix=QRCode.create(data.uri,{errorCorrectionLevel:"M"}).modules;
+    return Response.json({...data,pixels:Array.from(matrix.data).join("")});
+   }
+   return response??new Response(null,{status:404});
+ }
  return await rooms(req,env,path) ?? Response.json({error:"未找到接口"},{status:404});
 }
 export default {
- async fetch(req:Request,env:any){
+ async fetch(req:Request,env:any,ctx:any){
    let result:Response;
-   try{result=await route(req,env)}
-   catch(e){if(e instanceof Error)console.error(e.name,e.message.slice(0,160));result=e instanceof Response?e:Response.json({error:"服务暂时无法处理请求，请稍后重试"},{status:500})}
+   try{result=await route(req,{...env,MRL_WAIT_UNTIL:(p:Promise<unknown>)=>ctx.waitUntil(p)})}
+   catch(e){if(e instanceof Error)console.error(e.name);result=e instanceof Response?e:Response.json({error:"服务暂时无法处理请求，请稍后重试"},{status:500})}
    const headers=new Headers(result.headers);
    if(!headers.has("Cache-Control"))headers.set("Cache-Control","private, no-store");
    headers.set("X-Content-Type-Options","nosniff");

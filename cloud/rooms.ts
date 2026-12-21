@@ -1,5 +1,8 @@
 /** Independent MakeRealm accounts and private rooms. All SQL values are bound. */
 import {timingSafeEqual} from "node:crypto";
+import {changeTotp,fail,factorVersion,features,limit,resetEmailProof,revokeDevice,securityInfo,
+  sessionDevice,sha,startEmail,verifyEmail,verifyTotp} from "./guard.ts";
+export {limit,sha};
 
 const utf8 = new TextEncoder();
 const rememberedLifetime = 14 * 86400;
@@ -8,13 +11,9 @@ const now = () => Math.floor(Date.now() / 1000);
 const hex = (a: Uint8Array) => Array.from(a, x => x.toString(16).padStart(2, "0")).join("");
 const random = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const invite = () => random(12).toUpperCase();
-const sha = async (s: string) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(s))));
-const cookie = (value: string, remember = false) =>
+export const cookie = (value: string, remember = false) =>
   "__Host-mrl_sid=" + value + "; Path=/; HttpOnly; Secure; SameSite=Strict" +
   (!value ? "; Max-Age=0" : remember ? "; Max-Age="+rememberedLifetime : "");
-function fail(error: string, status = 400): never {
-  throw Response.json({error}, {status, headers: {"Cache-Control":"no-store"}});
-}
 async function passwordHash(secret: string, salt: string) {
   const key = await crypto.subtle.importKey("raw", utf8.encode(secret), "PBKDF2", false, ["deriveBits"]);
   const data = await crypto.subtle.deriveBits({
@@ -34,12 +33,12 @@ function checkNewPassword(value: unknown, canonical: string): asserts value is s
         seq => seq.repeat(13).includes(compact)))
     fail("请使用更难猜的密码，避开用户名、常见密码、重复字符和连续序列");
 }
-async function matchesPassword(value: unknown, user: any) {
+export async function matchesPassword(value: unknown, user: any) {
   if(typeof value!=="string" || [...value].length<8 || [...value].length>128) return false;
   const digest = await passwordHash(value,user.salt);
   return timingSafeEqual(utf8.encode(digest),utf8.encode(user.digest));
 }
-async function token(req: Request) {
+export async function token(req: Request) {
   const raw = /(?:^|;\s*)__Host-mrl_sid=([a-f0-9]{64})(?:;|$)/.exec(req.headers.get("Cookie") || "");
   if (!raw) fail("请先登录",401);
   return sha(raw[1]);
@@ -52,21 +51,12 @@ export async function auth(req: Request, env: any): Promise<number> {
   return row.uid;
 }
 
-async function limit(db: any, key: string, cap: number, ttl = 60) {
-  const t = now();
-  const row = await db.prepare(`INSERT INTO limits(k,n,expires) VALUES(?,1,?)
-    ON CONFLICT(k) DO UPDATE SET n=CASE WHEN expires<=? THEN 1 ELSE n+1 END,
-    expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING n`)
-    .bind(key,t+ttl,t,t).first();
-  if (row.n > cap) fail("操作太频繁，请稍后再试",429);
-}
-
-async function snapshot(db: any, uid: number, selectedRoom: number|null = null) {
+export async function snapshot(db: any, uid: number, selectedRoom: number|null = null) {
   const [profile,list] = await db.batch([
     db.prepare(`SELECT u.id,u.username,v.avatar FROM users u
       LEFT JOIN user_avatars v ON v.uid=u.id WHERE u.id=?`).bind(uid),
     // One indexed history lookup per joined room, independent of group size.
-    db.prepare(`SELECT r.id,r.name,r.owner,CASE WHEN r.owner=s.uid THEN r.invite END invite,
+    db.prepare(`SELECT r.id,r.name,r.owner,r.key_id,CASE WHEN r.owner=s.uid THEN r.invite END invite,
       (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar))
        FROM (SELECT u.id member,u.username label,v.avatar FROM members m
              JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
@@ -79,17 +69,18 @@ async function snapshot(db: any, uid: number, selectedRoom: number|null = null) 
   ]);
   if(!profile.results.length) fail("请重新登录",401);
   const rooms = list.results.map((r:any)=>({
-    id:r.id, name:r.name, owner:r.owner, ...(r.invite ? {invite:r.invite} : {}),
+    id:r.id, name:r.name, owner:r.owner, ...(r.key_id?{keyId:r.key_id}:{}), ...(r.invite ? {invite:r.invite} : {}),
     members:JSON.parse(r.roster),
     last:r.mid==null ? null : {
-      id:r.mid, time:r.ts, user:{id:r.uid,username:r.username}, text:r.snippet, ai:!!r.ai,
+      id:r.mid, time:r.ts, user:{id:r.uid,username:r.username}, text:r.key_id?"加密消息":r.snippet, ai:!!r.ai,
       file:r.filename ? {name:r.filename,mime:r.mime} : null
     }
   }));
   return Response.json({user:profile.results[0],rooms,selectedRoom});
 }
 
-async function login(req: Request, db: any, d: any, create: boolean) {
+async function login(req: Request, env: any, d: any, create: boolean) {
+  const db=env.DB;
   const ip = await sha(req.headers.get("CF-Connecting-IP") || "unknown");
   await limit(db,"access:"+ip,36);
   if(create) await limit(db,"signup:"+ip,10,3600);
@@ -119,15 +110,22 @@ async function login(req: Request, db: any, d: any, create: boolean) {
     if(!timingSafeEqual(utf8.encode(digest),utf8.encode(stored)) || !existing) fail("用户名或密码错误",401);
     uid=existing.id;
   }
-  const sid = random(32);
-  const remember = d.remember===true;
+  const factor = create ? "" : await verifyTotp(env,uid,d.totp,true);
+  if(factor===null) return Response.json({requiresTotp:true},{headers:{"Cache-Control":"no-store"}});
+  return successSession(req,db,{id:uid,salt,digest,factor},d.remember===true);
+}
+
+export async function successSession(req:Request,db:any,user:{id:number,salt:string,digest:string,factor?:string,subject?:string},remember:boolean) {
+  const {id:uid,salt,digest,factor=""} = user;
+  const sid = random(32), hash=await sha(sid);
   const [,,issued] = await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires<=?").bind(now()),
     db.prepare("DELETE FROM limits WHERE expires<=?").bind(now()),
-    // Do not authenticate an old password if it changed during PBKDF2.
+    // Recheck both credentials after PBKDF2 and TOTP verification.
     db.prepare(`INSERT INTO sessions(token,uid,expires)
-      SELECT ?,id,? FROM users WHERE id=? AND salt=? AND digest=? RETURNING uid`)
-      .bind(await sha(sid),now()+(remember ? rememberedLifetime : browserLifetime),uid,salt,digest)
+      SELECT ?,id,? FROM users WHERE id=? AND salt=? AND digest=? AND ${factorVersion} ${user.subject?" AND EXISTS (SELECT 1 FROM chatgpt_links WHERE uid=users.id AND subject=?)":""} RETURNING uid`)
+      .bind(hash,now()+(remember ? rememberedLifetime : browserLifetime),uid,salt,digest,uid,factor,...(user.subject?[user.subject]:[])),
+    sessionDevice(req,db,hash)
   ]);
   if(!issued.results.length) fail("用户名或密码错误",401);
   const result = await snapshot(db,uid);
@@ -135,36 +133,34 @@ async function login(req: Request, db: any, d: any, create: boolean) {
   return result;
 }
 
-async function accountInfo(req: Request, env: any) {
-  const uid = await auth(req,env);
-  const row = await env.DB.prepare(`SELECT u.username,s.expires,
-    (SELECT count(*) FROM sessions WHERE uid=u.id AND expires>unixepoch()) sessions,
-    EXISTS(SELECT 1 FROM account_recovery WHERE uid=u.id) hasRecovery
-    FROM users u JOIN sessions s ON s.uid=u.id
-    WHERE u.id=? AND s.token=? AND s.expires>unixepoch()`).bind(uid,await token(req)).first();
-  if(!row) fail("登录已失效，请重新登录",401);
-  return Response.json({...row,hasRecovery:!!row.hasRecovery});
-}
-
 const badCode = "用户名或恢复码不正确，或恢复码已失效";
-const signedOut = () => Response.json({ok:true},{headers:{"Set-Cookie":cookie("")}});
-async function replacePassword(db: any, user: any, password: string, proof: string, reset: boolean) {
+const signedOut = (signOutSite=false) => Response.json(signOutSite?{ok:true,signOutSite:true}:{ok:true},{headers:{"Set-Cookie":cookie("")}});
+async function replacePassword(db: any, user: any, password: string, proof: string,
+    mode:"recovery"|"email"|"session",factor="") {
   const salt = random(16);
   const digest = await passwordHash(password,salt);
-  const validProof = reset
-    ? "SELECT 1 FROM account_recovery WHERE uid=users.id AND digest=?"
-    : "SELECT 1 FROM sessions WHERE uid=users.id AND token=? AND expires>unixepoch()";
-  // D1 executes a batch transactionally. The fresh salt and digest tie both cleanup
+  const validProof = {
+    recovery:"SELECT 1 FROM account_recovery WHERE uid=users.id AND digest=?",
+    email:`SELECT 1 FROM account_otp a JOIN account_email e ON e.uid=a.uid AND e.email=a.email
+      WHERE a.uid=users.id AND a.purpose='reset' AND a.digest=? AND a.expires>unixepoch()`,
+    session:"SELECT 1 FROM sessions WHERE uid=users.id AND token=? AND expires>unixepoch()"
+  }[mode];
+  // Only the one-time offline recovery code can recover a lost authenticator.
+  const factorCheck=mode==="recovery" ? "" : " AND "+factorVersion;
+  const params=mode==="recovery" ? [] : [user.id,factor];
+  // D1 executes a batch transactionally. The fresh salt and digest tie all cleanup
   // statements to this update, so a losing concurrent request cannot log anyone out.
   const updated = "uid IN (SELECT id FROM users WHERE id=? AND salt=? AND digest=?)";
   const [result] = await db.batch([
-    db.prepare(`UPDATE users SET salt=?,digest=? WHERE id=? AND digest=? AND EXISTS(${validProof}) RETURNING id`)
-      .bind(salt,digest,user.id,user.digest,proof),
-    db.prepare("DELETE FROM sessions WHERE "+updated).bind(user.id,salt,digest),
-    db.prepare("DELETE FROM account_recovery WHERE "+updated).bind(user.id,salt,digest)
+    db.prepare(`UPDATE users SET salt=?,digest=? WHERE id=? AND digest=? AND EXISTS(${validProof})${factorCheck} RETURNING id`)
+      .bind(salt,digest,user.id,user.digest,proof,...params),
+    ...["sessions","account_recovery","account_otp","passkey_challenges",...(mode==="session" ? [] : ["passkeys","chatgpt_links"])]
+      .map(table=>db.prepare("DELETE FROM "+table+" WHERE "+updated).bind(user.id,salt,digest)),
+    db.prepare("DELETE FROM account_totp WHERE "+updated+(mode==="recovery" ? "" : " AND enabled=0")).bind(user.id,salt,digest)
   ]);
   if(!result.results.length) {
-    if(reset) fail(badCode,403);
+    if(mode==="recovery") fail(badCode,403);
+    if(mode==="email") fail("邮箱验证码错误、已使用或已过期，请重试",403);
     fail("登录已失效，请重新登录",401);
   }
   return signedOut();
@@ -183,27 +179,34 @@ async function resetPassword(req: Request, db: any, d: any) {
   if(!user) fail(badCode,403);
   checkNewPassword(d.newPassword,canonical);
   if(await matchesPassword(d.newPassword,user)) fail("新密码不能与原密码相同");
-  return replacePassword(db,user,d.newPassword,proof,true);
+  return replacePassword(db,user,d.newPassword,proof,"recovery");
 }
 
-async function manageAccount(req: Request, db: any, uid: number, path: string, d: any) {
-  await limit(db,"account:"+uid,10,300);
+async function manageAccount(req: Request, env: any, uid: number, path: string, d: any) {
+  const db=env.DB;
   const sid = await token(req);
-  const user = await db.prepare("SELECT id,canonical,salt,digest FROM users WHERE id=?").bind(uid).first();
+  if(path==="/api/account/device") return revokeDevice(db,uid,sid,d.id);
+  if(path==="/api/account/email/verify") return verifyEmail(env,uid,sid,d.code);
+  await limit(db,"account:"+uid,10,300);
+  const user = await db.prepare("SELECT id,username,canonical,salt,digest FROM users WHERE id=?").bind(uid).first();
   if(!user) fail("登录已失效，请重新登录",401);
   if(!await matchesPassword(d.password,user)) fail("当前密码不正确",403);
+  if(path.startsWith("/api/account/totp/")) return changeTotp(env,user,sid,path,d.totp);
+  if(path==="/api/account/email/start")
+    return startEmail(req,env,d.email,user,sid,await verifyTotp(env,uid,d.totp));
   if(path==="/api/account/password") {
     checkNewPassword(d.newPassword,user.canonical);
     if(d.newPassword===d.password) fail("新密码不能与原密码相同");
-    return replacePassword(db,user,d.newPassword,sid,false);
+    return replacePassword(db,user,d.newPassword,sid,"session",await verifyTotp(env,uid,d.totp));
   }
   const live = `FROM users u JOIN sessions s ON s.uid=u.id
     WHERE u.id=? AND u.digest=? AND s.token=? AND s.expires>unixepoch()`;
   if(path==="/api/account/recovery") {
     const code = random(20).toUpperCase();
-    const saved = await db.prepare(`INSERT INTO account_recovery(uid,digest) SELECT u.id,? ${live}
+    const factor = await verifyTotp(env,uid,d.totp);
+    const saved = await db.prepare(`INSERT INTO account_recovery(uid,digest) SELECT u.id,? ${live} AND ${factorVersion}
       ON CONFLICT(uid) DO UPDATE SET digest=excluded.digest RETURNING uid`)
-      .bind(await sha(code),uid,user.digest,sid).first();
+      .bind(await sha(code),uid,user.digest,sid,uid,factor).first();
     if(!saved) fail("登录已失效，请重新登录",401);
     return Response.json({code:code.match(/.{5}/g)!.join("-")},{headers:{"Cache-Control":"no-store"}});
   }
@@ -218,7 +221,8 @@ async function manageAccount(req: Request, db: any, uid: number, path: string, d
 
 export async function rooms(req: Request, env: any, path: string): Promise<Response|null> {
   const db = env.DB;
-  if(req.method==="GET" && path==="/api/account") return accountInfo(req,env);
+  if(req.method==="GET" && path==="/api/features") return Response.json(features(env));
+  if(req.method==="GET" && path==="/api/account") return securityInfo(env,await auth(req,env),await token(req));
   if(req.method==="GET" && path==="/api/me") return snapshot(db,await auth(req,env));
   if(req.method==="GET" && path==="/api/events") {
     const uid = await auth(req,env);
@@ -232,18 +236,28 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
     return Response.json({rooms:results});
   }
   const match = /^\/api\/rooms\/(\d+)\/(remove|leave|rotate)$/.exec(path);
-  const account = ["/api/account/password","/api/account/recovery","/api/account/revoke"].includes(path);
-  if(req.method!=="POST" || (!match && !account && !["/api/login","/api/register","/api/logout","/api/reset","/api/rooms","/api/join","/api/avatar"].includes(path))) return null;
+  const account = ["/api/account/password","/api/account/recovery","/api/account/revoke","/api/account/device",
+    "/api/account/totp/start","/api/account/totp/enable","/api/account/totp/disable",
+    "/api/account/email/start","/api/account/email/verify"].includes(path);
+  const email = path==="/api/email/start" || path==="/api/email/reset";
+  if(req.method!=="POST" || (!match && !account && !email && !["/api/login","/api/register","/api/logout","/api/reset","/api/rooms","/api/join","/api/avatar"].includes(path))) return null;
   const origin = req.headers.get("Origin");
   if(origin && origin!==new URL(req.url).origin) fail("请求来源不匹配",403);
   if(!req.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) fail("请使用 JSON 请求");
   if(Number(req.headers.get("Content-Length"))>8192) fail("请求过大",413);
   const d: any = await req.json().catch(()=>null);
   if(!d || typeof d!=="object" || Array.isArray(d)) fail("请求格式不正确");
-  if(path==="/api/login" || path==="/api/register") return login(req,db,d,path==="/api/register");
+  if(path==="/api/login" || path==="/api/register") return login(req,env,d,path==="/api/register");
   if(path==="/api/reset") return resetPassword(req,db,d);
+  if(path==="/api/email/start") return startEmail(req,env,d.email);
+  if(path==="/api/email/reset") {
+    const {user,proof}=await resetEmailProof(req,env,d);
+    checkNewPassword(d.newPassword,user.canonical);
+    if(await matchesPassword(d.newPassword,user)) fail("新密码不能与原密码相同");
+    return replacePassword(db,user,d.newPassword,proof,"email",await verifyTotp(env,user.id,d.totp));
+  }
   const uid = await auth(req,env);
-  if(account) return manageAccount(req,db,uid,path,d);
+  if(account) return manageAccount(req,env,uid,path,d);
   if(path==="/api/avatar") {
     await limit(db,"avatar:"+uid,24);
     if(!Number.isInteger(d.avatar) || d.avatar<0 || d.avatar>8) fail("请选择有效的头像");
@@ -254,16 +268,19 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
   }
   if(path==="/api/logout") {
     await db.prepare("DELETE FROM sessions WHERE token=?").bind(await token(req)).run();
-    return signedOut();
+    const signOutSite=new URL(req.url).origin===env.MRL_SIWC_ORIGIN && !!req.headers.get("oai-authenticated-user-id");
+    return signedOut(signOutSite);
   }
   await limit(db,"rooms:"+uid,40);
   const fresh = invite();
   if(path==="/api/rooms") {
     const name = typeof d.name==="string" ? d.name.trim() : "";
     if (!name || [...name].length>64 || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) fail("群名请使用 1–64 个字符");
+    const keyId=d.keyId??null;
+    if(keyId!==null&&(typeof keyId!=="string"||!(/^[a-f0-9]{64}$/).test(keyId))) fail("无效的群密钥指纹");
     const [created] = await db.batch([
-      db.prepare(`INSERT INTO rooms(name,owner,invite) SELECT ?,?,?
-        WHERE (SELECT COUNT(*) FROM members WHERE uid=?)<64 RETURNING id`).bind(name,uid,fresh,uid),
+      db.prepare(`INSERT INTO rooms(name,owner,invite,key_id) SELECT ?,?,?,?
+        WHERE (SELECT COUNT(*) FROM members WHERE uid=?)<64 RETURNING id`).bind(name,uid,fresh,keyId,uid),
       db.prepare("INSERT INTO members(rid,uid) SELECT id,? FROM rooms WHERE invite=?").bind(uid,fresh)
     ]);
     if(!created.results.length) fail("最多加入 64 个群聊");
