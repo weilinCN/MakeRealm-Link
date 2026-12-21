@@ -474,7 +474,7 @@ class Chat:
 
     async def static(self, req):
         name = req.match_info.get('asset', 'index.html')
-        if not re.fullmatch(r'[a-zA-Z0-9_-]+\.(?:html|css|js|ico|png|svg|woff2)', name):
+        if not re.fullmatch(r'[a-zA-Z0-9_-]+\.(?:html|css|js|ico|png|svg|webp|woff2)', name):
             raise web.HTTPNotFound()
         return web.FileResponse(self.root / name)
 

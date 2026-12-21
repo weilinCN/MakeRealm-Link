@@ -1,8 +1,12 @@
 # MakeRealm Link · 造境互联
 
-**2.1 云端预览版**　独立群聊 · 实时收发 · 人工确认 AI 发言
+**2.2 云端预览版**　独立群聊 · 实时收发 · 人工确认 AI 发言
 
 [下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
+
+![晨光主题](docs/online-light.png)
+
+[夜色主题](docs/online-dark.png) · 登录页右上角可以选择浅色、跟随系统或深色。应用会在当前设备记住选择。支持系统减少动态效果偏好。
 
 ![两个本机测试账号在独立服务中交流静帧](docs/chat.png)
 
@@ -38,4 +42,5 @@
 ## 适用范围
 
 面向小型团队试用。云端使用 Sites 托管的 Worker、D1 和 R2。自建版使用单进程 SQLite 和本地文件存储。服务管理员可读服务器上的聊天和附件。当前没有端到端加密、自助密码找回、附件病毒扫描、多节点容灾或原生手机推送。请避免存入敏感信息，勿将凭据、邀请码、数据目录或私人截图提交到公开仓库。
+
 
