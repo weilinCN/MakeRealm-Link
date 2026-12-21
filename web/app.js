@@ -21,7 +21,10 @@ function icon(node,name){
 document.querySelectorAll('[data-i]').forEach(n=>icon(n,n.dataset.i));
 document.querySelectorAll('.mark').forEach(n=>n.append($('#logo').content.cloneNode(true)));
 const dlg=$('dialog'),panel=$('#panel'),draft=$('#draft'),timeline=$('#timeline'),list=$('#list'),local=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
-const warning=local?'仅限本机 · 跨设备请连接同一台公网服务器':location.host;
+const cloud=!!window.MRL_CLOUD||location.hostname.endsWith('.chatgpt.site');
+const warning=cloud?'MakeRealm Link 云端':local?'仅限本机 · 跨设备请连接同一台公网服务器':location.host;
+const maxFile=cloud?20:100;
+let cloudSession,cloudReady=false;
 const desktop=()=>window.pywebview?.api;
 let me,rooms=[],active,ws,timer,retry=800,joining=location.hash.startsWith('#join=')?location.hash.slice(6):'',register=false;
 let messages=[],more=false,epoch=0,states=new Map(),unread=new Map(),previews=new Map(),search=$('#lookup input');
@@ -43,31 +46,33 @@ function field(label,id,placeholder='',val=''){
 function guarded(b,fn){return async()=>{if(b.disabled)return;b.disabled=true;try{await fn()}catch(e){toast(e)}finally{b.disabled=false}}}
 function action(txt,fn,id,cls='primary'){const b=button(txt,null,id,cls);b.onclick=guarded(b,fn);return b}
 async function api(path,body){
- let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store'}:{method:'POST',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}})}
+ const session=me;
+ let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store',signal:AbortSignal.timeout(15000)}:{method:'POST',signal:AbortSignal.timeout(30000),body:JSON.stringify(body),headers:{'Content-Type':'application/json'}})}
  catch{throw Error('无法连接服务器，请检查网络')}
  const data=await r.json().catch(()=>({}));
- if(!r.ok){if(r.status===401&&me)reset();throw Error(data.error||'请求失败 '+r.status)}
+ if(!r.ok){if(r.status===401&&me&&session===me)reset();throw Error(data.error||'请求失败 '+r.status)}
  return data
 }
 function reset(){
+ cloudSession?.stop();cloudSession=null;cloudReady=false;
  auth(false);$('#registrationCode').value='';
  me=active=null;epoch++;ws?.close();ws=null;dlg.close();rooms=[];messages=[];states.clear();unread.clear();previews.clear();
- list.replaceChildren();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
+ list.replaceChildren();pending.remove();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
  $('#gate').hidden=$('#access').hidden=false;$('main').hidden=true;$('#room').hidden=true;$('#welcome').hidden=false;$('#pwd').value=''
 }
 function auth(flag){
- registration.hidden=!flag;register=flag;$('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
+ registration.hidden=cloud||!flag;register=flag;$('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
  $('#enter').textContent=flag?'创建账号':'登录';$('#pwd').autocomplete=flag?'new-password':'current-password';
  $('#hint').textContent=flag?'用户名 2–30 位，可用中文、字母、数字、下划线、短横线及点。密码 8–128 位。':''
 }
 $('#login').onclick=()=>auth(false);$('#register').onclick=()=>auth(true);
-$('#access').append(button(warning,()=>desktop()?.switch_server(),'server',''));
-function native(){if(desktop()?.switch_server)$('#server').textContent=warning+' · 切换服务'}
+if(!cloud)$('#access').append(button(warning,()=>desktop()?.switch_server(),'server',''));
+function native(){if(!cloud&&desktop()?.switch_server)$('#server').textContent=warning+' · 切换服务'}
 window.addEventListener('pywebviewready',native);native();
 $('#access').onsubmit=e=>{
  e.preventDefault();
  const form={username:$('#user').value.trim(),password:$('#pwd').value};
- if(register)form.registrationCode=$('#registrationCode').value.trim();
+ if(register&&!cloud)form.registrationCode=$('#registrationCode').value.trim();
  guarded($('#enter'),async()=>start(await api(register?'register':'login',form)))()
 };
 function start(data){
@@ -83,10 +88,55 @@ function update(data){
  nav()
 }
 function connection(ok){
+ if(cloud)cloudReady=ok;
  $('#status').textContent=ok?'实时在线':'正在重连…';$('#status').classList.toggle('ok',ok);if(active)meta()
+}
+function syncCloud(){
+ cloudSession?.stop();
+ let previous=new Map(),delay=1300,timeout,busy=false,stopped=false;
+ function stop(){
+  stopped=true;clearTimeout(timeout);
+  document.removeEventListener('visibilitychange',wake);window.removeEventListener('online',wake)
+ }
+ function wake(){if(!document.hidden&&!busy&&!stopped){clearTimeout(timeout);tick()}}
+ async function tick(){
+  if(stopped||busy)return;
+  busy=true;
+  try{
+   const result=await api('events');if(stopped)return;
+   const current=new Map(result.rooms.map(r=>[r.id,r]));
+   if(rooms.length!==current.size||rooms.some(r=>!current.has(r.id)||previous.get(r.id)?.rev!==current.get(r.id).rev)){
+    const snapshot=await api('me');if(stopped)return;update(snapshot)
+   }
+   for(const {id,lastId} of current.values()){
+    if(!rooms.some(r=>r.id===id))continue;
+    let cursor=previous.get(id)?.lastId;
+    if(cursor===undefined)continue;
+    // An outgoing POST can finish before a preceding remote message arrives.
+    // Only advance the cursor after a complete delta, never on POST responses.
+    while(lastId>cursor){
+     const page=await api('rooms/'+id+'/messages?after='+cursor);if(stopped)return;
+     if(!page.messages.length)break;
+     for(const m of page.messages)if(m.id<=lastId)receive(m);
+     const next=page.messages.at(-1).id;
+     if(!page.more||next<=cursor)break;
+     cursor=next
+    }
+   }
+   if(active&&current.has(active.id)&&!previous.has(active.id))await historyPage();
+   if(stopped)return;
+   previous=current;connection(true);delay=document.hidden?12000:active?1300:2900
+  }catch{
+   if(stopped)return;
+   connection(false);delay=Math.min(30000,Math.max(2300,delay*2))
+  }finally{busy=false;if(!stopped)timeout=setTimeout(tick,delay)}
+ }
+ cloudSession={stop};
+ document.addEventListener('visibilitychange',wake);window.addEventListener('online',wake);tick()
 }
 function connect(){
  if(!me)return;
+ if(cloud)return syncCloud();
  const socket=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
  socket.onopen=async()=>{
   if(socket!==ws)return;connection(true);retry=800;
@@ -137,12 +187,13 @@ function group(join){
   update(data);dlg.close();joining='';if(location.hash)history.replaceState(null,'','/');
   if(r)openRoom(r);else toast('已加入，请从群聊列表打开')
  },'confirm');
- modal(join?'加入群聊':'创建群聊',f,el('p',warning),b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
+ modal(join?'加入群聊':'创建群聊',f,el('p',cloud?(join?'加入后即可查看群聊记录。':'创建后可从成员列表分享邀请码。'):warning),b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
 }
 $('#prefs').onclick=()=>{
  const controls=[el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
  if(desktop()?.pin)controls.push(action('切换窗口置顶',async()=>toast(await desktop().pin()?'已置顶':'已取消置顶'),'pin','secondary'));
- if(desktop()?.switch_server)controls.push(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
+ if(cloud)controls.push(el('p','每个附件最多 20 MB，每个账号可存储 128 MB 附件。'));
+ if(!cloud&&desktop()?.switch_server)controls.push(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
  controls.push(action('退出登录',async()=>{await api('logout',{});reset()},'logout','danger'));
  modal(me.username,...controls)
 };
@@ -158,7 +209,7 @@ $('#members').onclick=()=>{
  const change=async(op,id)=>{const data=await api('rooms/'+r.id+'/'+op,{userId:id});update(data);dlg.close()};
  if(owner){
   const code=field('邀请码','code','',r.invite);code.lastChild.readOnly=true;
-  items.push(code,el('p',local?warning:'持码者可加入并查看历史消息，请私下分享。'),row(button('复制邀请码',()=>copy(r.invite)),button('复制邀请链接',()=>copy(location.origin+'/#join='+r.invite))),
+  items.push(code,el('p',local&&!cloud?warning:'持码者可加入并查看历史消息，请私下分享。'),row(button('复制邀请码',()=>copy(r.invite)),button('复制邀请链接',()=>copy(location.origin+'/#join='+r.invite))),
   button('重置邀请码',()=>confirmAction('重置邀请码','旧邀请码和链接将立即失效。',()=>change('rotate'))))
  }
  for(const u of r.members){
@@ -176,7 +227,7 @@ function back(){
 $('#back').onclick=back;
 function meta(){
  $('#title').textContent=active.name;
- $('#meta').textContent=active.members.length+' 位成员 · '+(ws?.readyState===1?'实时在线':'正在连接…')
+ $('#meta').textContent=active.members.length+' 位成员 · '+((cloud?cloudReady:ws?.readyState===1)?'实时在线':'正在连接…')
 }
 function openRoom(r){
  active=r;epoch++;messages=[];more=false;unread.delete(r.id);
@@ -208,6 +259,7 @@ $('#older').onclick=guarded($('#older'),()=>historyPage('before'));
 const summary=m=>m.user.username+' · '+(m.text||m.file?.name||'').slice(0,80);
 function receive(m){
  if(!me||!rooms.some(r=>r.id===m.roomId))return;
+ if(active?.id===m.roomId&&m.user.id===me.id&&states.get(m.roomId)?.nonce===m.nonce)pending.remove();
  previews.set(m.roomId,summary(m));
  if(active?.id!==m.roomId){if(m.user.id!==me.id)unread.set(m.roomId,1+(unread.get(m.roomId)||0));nav();return}
  nav();if(messages.some(x=>x.id===m.id))return;
@@ -244,8 +296,15 @@ function appendMessage(m,prev){
  reply.title='回复';icon(reply,'reply');item.append(avatar(m.user),body,reply);list.append(item)
 }
 const replyBar=row();replyBar.id='replying';$('#composer').prepend(replyBar);
+const pending=el('article','','item mine');
 function editor(){
  const s=state();draft.value=s.text;draft.disabled=!!s.busy;
+ pending.remove();
+ if(cloud&&s.busy&&!messages.some(m=>m.user.id===me.id&&m.nonce===s.nonce)){
+  const body=el('div');
+  body.append(el('small',s.ai?'AI · 正在发送…':'正在发送…'),el('div',[s.file?.name,s.text].filter(Boolean).join('\n'),'bubble'));
+  pending.replaceChildren(avatar(me),body);timeline.append(pending);bottom()
+ }
  for(const [bar,label,key] of [[replyBar,s.reply&&summary(s.reply),'reply'],[$('#attachment'),s.file&&s.file.name+' · '+size(s.file.size),'file']]){
   bar.hidden=!label;bar.replaceChildren();
   if(label){const x=button('',()=>{delete s[key];s.nonce=null;editor()},'','');x.title='移除';icon(x,'x');bar.append(el('strong',label),x)}
@@ -264,7 +323,7 @@ draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!=
 $('#attach').onclick=()=>$('#file').click();
 function attach(f){
  if(!f||!active||state().busy)return;
- if(!f.size||f.size>104857600)return toast('请选择非空且不超过 100 MB 的文件');
+ if(!f.size||f.size>maxFile*1048576)return toast('请选择非空且不超过 '+maxFile+' MB 的文件');
  state().file=f;state().nonce=null;editor()
 }
 $('#file').onchange=e=>{attach(e.target.files[0]);e.target.value=''};
@@ -273,7 +332,8 @@ document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault()
 function upload(path,data,s){
  return new Promise((resolve,reject)=>{
   const fd=new FormData();for(const [k,v] of Object.entries(data))fd.append(k,v);fd.append('file',s.file);
-  const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.responseType='json';
+  const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.responseType='json';x.timeout=300000;
+  x.ontimeout=()=>reject(Error('上传超时，请重试'));
   x.upload.onprogress=e=>{if(active&&state()===s&&e.lengthComputable)$('#attachment strong').textContent='上传中 '+Math.round(100*e.loaded/e.total)+'%'};
   x.onload=()=>x.status>=200&&x.status<300?resolve(x.response):reject(Error(x.response?.error||'上传失败'));
   x.onerror=()=>reject(Error('上传中断，请重试'));x.send(fd)

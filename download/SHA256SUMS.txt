@@ -1,1 +1,1 @@
-3b66e342a85af7256b49b9ec73dc2b10a7e5320c9bc5a170492ee704cb12b222  MakeRealmLink-Setup.exe
+b109de590d46a82129c373833d4c41053fe8e7bba7e17645a51ca31105bb8f4f  MakeRealmLink-Setup.exe

@@ -1,4 +1,4 @@
-"""MakeRealm Link desktop shell. One local service, optional trusted HTTPS home."""
+"""MakeRealm Link desktop. Shared HTTPS service by default, Shift for local use."""
 import asyncio
 import ctypes
 import os
@@ -16,6 +16,7 @@ import server
 
 HOME = Path(os.environ['LOCALAPPDATA']) / 'MakeRealmLink' / 'Realtime'
 LOCAL = 'http://127.0.0.1:8765'
+CLOUD = 'https://makerealm-link.pristinechant1.chatgpt.site'
 BASE = Path(__file__).resolve().parent
 TITLE = 'MakeRealm Link'
 stop = threading.Event()
@@ -28,6 +29,8 @@ def alert(text, question=False):
 
 def address(value):
     value = value.strip().rstrip('/')
+    if value.lower() == 'cloud':
+        return CLOUD
     if value.lower() in ('local', LOCAL):
         return LOCAL
     if not re.fullmatch(r'https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?', value):
@@ -60,7 +63,7 @@ class Desktop:
             import clr
             clr.AddReference('Microsoft.VisualBasic')
             from Microsoft.VisualBasic import Interaction
-            url = Interaction.InputBox('输入团队的 HTTPS 地址，或输入 local 回到本机。\n只使用可信服务。切换不会迁移账号、草稿或聊天记录。', TITLE, self.home)
+            url = Interaction.InputBox('输入 cloud 使用造境互联云端，或输入团队 HTTPS 地址。\n按住 Shift 启动可用本机模式。切换不会迁移数据。', TITLE, self.home)
             if not url:
                 return False
             try:
@@ -68,7 +71,10 @@ class Desktop:
             except ValueError:
                 alert('请输入完整的 HTTPS 地址，不带页面路径。例如 https://chat.example.com')
                 return False
-            if target != LOCAL and not alert('信任并打开该团队服务？\n\n' + target + '\n\n此服务提供网页并保存你的账号和消息。请确认地址来自群主。', True):
+            if target == LOCAL and self.home != LOCAL:
+                alert('请按住 Shift 重新启动以使用本机模式。')
+                return False
+            if target not in (LOCAL,CLOUD) and not alert('信任并打开该团队服务？\n\n' + target + '\n\n此服务提供网页并保存你的账号和消息。请确认地址来自群主。', True):
                 return False
             (HOME / 'endpoint.txt').write_text(target, encoding='utf8')
             self.home = target
@@ -116,13 +122,16 @@ def main(check=False):
     try:
         home = address((HOME/'endpoint.txt').read_text(encoding='utf8'))
     except (OSError, ValueError):
+        home = CLOUD
+    if check or ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000:
         home = LOCAL
-    if ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000:
-        home = LOCAL
+    if '--cloud-test' in sys.argv:
+        home = CLOUD
     ready, errors = threading.Event(), []
     worker = threading.Thread(target=lambda: asyncio.run(serve(ready, errors)), daemon=True)
-    worker.start()
-    if not ready.wait(12) or errors:
+    if home == LOCAL:
+        worker.start()
+    if home == LOCAL and (not ready.wait(12) or errors):
         if check:
             return 2
         alert('无法启动本机服务。请检查是否已打开 MakeRealm Link、端口 8765 是否空闲，以及数据目录是否可写。')
@@ -134,7 +143,7 @@ def main(check=False):
     def verify():
         try:
             for _ in range(80):
-                if window.evaluate_js("!!(document.querySelector('#server') && window.pywebview?.api?.ask && !document.querySelector('#access').hidden)"):
+                if window.evaluate_js("!!(document.querySelector('#register') && window.pywebview?.api?.ask && !document.querySelector('#access').hidden)"):
                     passed.set()
                     break
                 stop.wait(.1)
@@ -145,12 +154,13 @@ def main(check=False):
                       icon=str(BASE/'Link.ico'))
     finally:
         stop.set()
-        worker.join(4)
+        if worker.is_alive():
+            worker.join(4)
     return 0 if not check or passed.is_set() else 3
 
 
 if __name__ == '__main__':
-    if sys.argv[1:]==['--self-test']:
+    if sys.argv[1:] in (['--self-test'],['--cloud-test']):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             HOME = Path(tmp)
             sys.exit(main(True))
