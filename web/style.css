@@ -363,3 +363,60 @@ dialog:has(.original){width:min(94vw,860px)}
 }
 @media(max-width:380px){#members{display:none}#panel{padding:6px 16px 20px}.emojiGrid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(prefers-reduced-transparency:reduce){#composer,dialog{background:var(--bg);backdrop-filter:none}}
+
+/* Account forms */
+.authOptions,.authOptions label,.accountInfo{display:flex;align-items:center;gap:9px}
+.authOptions{justify-content:space-between;margin:16px 0 0}
+.authOptions label,#forgot{font-size:13px;font-weight:450;color:var(--dim);cursor:pointer;margin:0;padding:3px 0}
+.authOptions input{width:15px;height:15px;accent-color:var(--accent);margin:0;cursor:pointer}
+#forgot:hover{color:var(--link);background:none}
+#enter{margin-top:20px}
+#repeat:not([hidden]){animation:rise .3s .065s var(--ease) backwards}
+#hint{line-height:1.65}
+#quality{display:flex;gap:5px;margin-top:10px}
+#quality i{height:3px;background:var(--line);flex:1;border-radius:6px;transition:background .3s}
+#quality:not([data-level="0"]) i:first-child,#quality:is([data-level="2"],[data-level="3"]) i:nth-child(2){background:var(--glow)}
+#quality[data-level="3"] i{background:#429970!important}
+.error,#loginError{margin-top:12px;font-size:13px;color:var(--red)}
+.secureForm{display:grid;grid-template-columns:minmax(0,1fr)}
+.secureForm label{margin-top:14px}
+.secureForm input{display:block;min-width:0}
+#secureSubmit{width:100%;margin-top:20px}
+.accountInfo{padding:8px 0}
+.accountInfo small{flex:none}
+.recoveryValue{user-select:all;font:500 17px/1.65 ui-monospace,Consolas,monospace;letter-spacing:.025em;overflow-wrap:anywhere;padding:16px;border-radius:14px;background:var(--chip)}
+@media(max-height:785px){#access:has(#register[aria-pressed=true]) .entry{height:42px}#access:has(#register[aria-pressed=true]) label{margin-top:9px}#access:has(#register[aria-pressed=true]) :is(#intro,.switch){margin-bottom:13px}}
+@media(max-width:760px){#gate:has(#register[aria-pressed=true]) #scenery{display:none}#gate:has(#register[aria-pressed=true]) #access{margin:auto}#forgot,.authOptions label{min-height:36px}}
+
+
+/* Direct manipulation and reduced motion */
+#scenery svg ellipse{animation:linework 1.04s var(--ease) backwards}
+#scenery svg g:nth-child(2) ellipse{animation-delay:95ms}
+@keyframes linework{from{stroke-dasharray:0 1200;opacity:.08}to{stroke-dasharray:1200 0;opacity:1}}
+#reduceMotion{justify-content:space-between;text-align:left}
+#reduceMotion:after{content:"";width:33px;height:20px;flex:none;border-radius:12px;background:radial-gradient(circle 7px at 10px center,white 97%,transparent) 0 0/46px 100% no-repeat,#96969e;transition:background-position .22s var(--ease),background-color .22s}
+#reduceMotion[aria-pressed=true]:after{background-color:var(--glow);background-position:13px 0}
+#send{overflow:hidden}
+#composer[aria-busy=true] #send{animation:sending 1s ease-in-out .28s infinite alternate}
+@keyframes sending{to{opacity:.47}}
+.item.mine .bubble{transform-origin:85% 100%}
+.item:not(.mine) .bubble{transform-origin:10% 85%}
+#latest:not([hidden]),.badge{animation:pop .26s var(--spring)}
+#attribution:not([hidden]),.mediaGrid{animation:flick .23s var(--ease)}
+nav>button.active.arriving{background:transparent;box-shadow:none;isolation:isolate}
+nav>button.active.arriving:before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;box-shadow:0 1px 4px var(--shade),var(--hair);background:var(--active);animation:travel .32s var(--ease)}
+@keyframes travel{from{transform:translateY(var(--travel));opacity:.65}}
+dialog[open].photoZoom{animation:none}
+dialog[open].photoZoom::backdrop{animation:veil .25s}
+#attach svg,#new svg,#sidebar svg,#members>span:last-child,.tile img{transition:transform .34s var(--ease)}
+@media(hover:hover){
+ #attach:hover svg,#members:hover>span:last-child{transform:rotate(90deg)}
+ #new:hover svg{transform:translateY(-2px) rotate(-6deg)}
+ .tile:hover img{transform:scale(1.05)}
+}
+#sidebar[aria-pressed=true] svg{transform:scaleX(-1)}
+.revealing::view-transition-old(root),.revealing::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.revealing::view-transition-new(root){animation:uncover .48s cubic-bezier(.54,0,.2,1) both}
+@keyframes uncover{from{clip-path:circle(0 at var(--reveal-x) var(--reveal-y))}to{clip-path:circle(var(--reveal-size) at var(--reveal-x) var(--reveal-y))}}
+.still *,.still *:before,.still *:after,.still dialog::backdrop{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.still .item>div{translate:none}

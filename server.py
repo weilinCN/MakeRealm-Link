@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS user_avatars(
  uid INTEGER PRIMARY KEY REFERENCES users, avatar INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
  token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, expires INTEGER);
+CREATE INDEX IF NOT EXISTS sessions_uid ON sessions(uid,expires);
+CREATE TABLE IF NOT EXISTS account_recovery(
+ uid INTEGER PRIMARY KEY NOT NULL REFERENCES users, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rooms(
  id INTEGER PRIMARY KEY, name TEXT, owner INTEGER REFERENCES users, invite TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS members(
@@ -85,6 +88,17 @@ def invite():
 def password_hash(password, salt):
     return hashlib.scrypt(password=password.encode(), salt=salt, n=32768, r=8, p=3,
                           maxmem=64*MIB)
+
+
+def check_new_password(password, canonical):
+    if not 15 <= len(password) <= 128:
+        raise Problem('新密码需要 15–128 个字符')
+    normalized = unicodedata.normalize('NFKC', password).strip().casefold()
+    if (normalized == canonical or len(set(normalized)) < 4
+            or normalized in (normalized + normalized)[1:-1]
+            or re.fullmatch(r'(?:password|qwerty|letmein|makerealm|admin|iloveyou|welcome)[\d\W_]*', normalized)
+            or normalized in '0123456789' * 14 or normalized in 'abcdefghijklmnopqrstuvwxyz'):
+        raise Problem('请避免用户名、连续字符、重复短语和常见弱密码')
 
 
 def user(row):
@@ -237,6 +251,8 @@ class Chat:
                        (token, time.time())).fetchone()
         if not row:
             raise Problem('请先登录', 401)
+        if 'X-MRL-User' in req.headers and req.headers['X-MRL-User'] != str(row['uid']):
+            raise Problem('账号已切换，请重新登录', 401)
         req[TOKEN] = token
         req[EXPIRY] = row['expires']
         return row['uid']
@@ -286,14 +302,22 @@ class Chat:
         return web.json_response(dict(user=profile, rooms=rooms, selectedRoom=selected))
 
     async def login(self, req):
-        self.limit(('login', req.remote), 40)
+        self.limit(('login', req.remote), 30)
         d = await payload(req)
         name = unicodedata.normalize('NFKC', field(d, 'username').strip())
         password = field(d, 'password')
-        if not re.fullmatch(r'[\w.-]{2,30}', name) or not 8 <= len(password) <= 128:
-            raise Problem('用户名为 2–30 个字母、汉字、数字或 _.-，密码为 8–128 位')
+        if not re.fullmatch(r'[\w.-]{2,30}', name):
+            raise Problem('用户名为 2–30 个字母、汉字、数字或 _.-')
         canonical = name.casefold()
         new = req.path.endswith('/register')
+        self.limit(('signin', canonical), 10)
+        if new:
+            self.limit(('signup', req.remote), 10)
+            check_new_password(password, canonical)
+        elif not 8 <= len(password) <= 128:
+            raise Problem('用户名或密码错误', 401)
+        remember = d.get('remember') is True
+        duration = SESSION if remember else 12 * 3600
         code = os.getenv('MRL_REGISTRATION_CODE')
         if new and code and not secrets.compare_digest(
                 code.encode(), field(d, 'registrationCode').encode()):
@@ -310,15 +334,16 @@ class Chat:
                 except sqlite3.IntegrityError:
                     raise Problem('用户名已被使用', 409)
             else:
-                if not row or not secrets.compare_digest(row['digest'], digest):
+                current = self.sql('SELECT * FROM users WHERE canonical=?', (canonical,)).fetchone()
+                if not row or not current or not secrets.compare_digest(current['digest'], digest):
                     raise Problem('用户名或密码错误', 401)
                 uid = row['id']
             key = secrets.token_urlsafe(36)
             self.sql('DELETE FROM sessions WHERE expires<=?', (time.time(),))
             self.sql('INSERT INTO sessions VALUES(?,?,?)',
-                     (hashlib.sha256(key.encode()).digest(), uid, int(time.time()) + SESSION))
+                     (hashlib.sha256(key.encode()).digest(), uid, int(time.time()) + duration))
         response = self.snapshot(uid)
-        response.set_cookie('mrl_sid', key, max_age=SESSION, httponly=True, secure=req[SECURE],
+        response.set_cookie('mrl_sid', key, max_age=SESSION if remember else None, httponly=True, secure=req[SECURE],
                             samesite='Strict', path='/')
         return response
 
@@ -333,6 +358,83 @@ class Chat:
 
     async def me(self, req):
         return self.snapshot(self.auth(req))
+
+    async def account(self, req):
+        uid = self.auth(req)
+        row = self.sql('SELECT username, EXISTS(SELECT 1 FROM account_recovery WHERE uid=?) recovery, '
+                       '(SELECT COUNT(*) FROM sessions WHERE uid=? AND expires>?) sessions '
+                       'FROM users WHERE id=?', (uid, uid, time.time(), uid)).fetchone()
+        return web.json_response(dict(username=row['username'], expires=req[EXPIRY],
+                                      sessions=row['sessions'], hasRecovery=bool(row['recovery'])))
+
+    async def security(self, req):
+        op = req.path.rsplit('/', 1)[-1]
+        self.limit(('security', req.remote), 24)
+        d = await payload(req)
+        if op == 'reset':
+            canonical = unicodedata.normalize('NFKC', field(d, 'username').strip()).casefold()
+            if not re.fullmatch(r'[\w.-]{2,60}', canonical):
+                raise Problem('用户名或恢复码错误', 403)
+            self.limit(('reset', canonical), 6)
+            code = re.sub(r'[\s-]', '', field(d, 'code')).upper()
+            attempted = hashlib.sha256(code.encode()).hexdigest()
+            row = self.sql('SELECT u.*, r.digest recovery FROM users u JOIN account_recovery r '
+                           'ON u.id=r.uid WHERE canonical=?', (canonical,)).fetchone()
+            if not row or not secrets.compare_digest(row['recovery'], attempted):
+                raise Problem('用户名或恢复码错误', 403)
+            uid = row['id']
+        else:
+            uid = self.auth(req)
+            self.limit(('sensitive', uid), 10)
+            row = self.sql('SELECT * FROM users WHERE id=?', (uid,)).fetchone()
+            old = field(d, 'password')
+            if not 8 <= len(old) <= 128:
+                raise Problem('当前密码错误', 403)
+            async with self.cpu:
+                proof = await asyncio.to_thread(password_hash, old, row['salt'])
+            if not secrets.compare_digest(proof, row['digest']):
+                raise Problem('当前密码错误', 403)
+        if op in ('reset', 'password'):
+            new = field(d, 'newPassword')
+            check_new_password(new, row['canonical'])
+            salt = secrets.token_bytes(16)
+            async with self.cpu:
+                if op == 'reset':
+                    previous = await asyncio.to_thread(password_hash, new, row['salt'])
+                    same = secrets.compare_digest(previous, row['digest'])
+                else:
+                    same = old == new
+                if same:
+                    raise Problem('请使用不同的新密码')
+                digest = await asyncio.to_thread(password_hash, new, salt)
+        # All slow work is done. Check the credential again and commit without yielding.
+        with self.db:
+            if op == 'reset':
+                if not self.sql('DELETE FROM account_recovery WHERE uid=? AND digest=?',
+                                (uid, attempted)).rowcount:
+                    raise Problem('用户名或恢复码错误', 403)
+            else:
+                self.auth(req)
+            if op == 'recovery':
+                raw = secrets.token_hex(20).upper()
+                self.sql('INSERT OR REPLACE INTO account_recovery VALUES(?,?)',
+                         (uid, hashlib.sha256(raw.encode()).hexdigest()))
+                return web.json_response({'code': '-'.join(raw[i:i+5] for i in range(0,40,5))})
+            if op == 'revoke':
+                self.sql('DELETE FROM sessions WHERE uid=? AND token<>?', (uid, req[TOKEN]))
+            else:
+                if not self.sql('UPDATE users SET salt=?,digest=? WHERE id=? AND digest=?',
+                                (salt, digest, uid, row['digest'])).rowcount:
+                    raise Problem('凭据已更改，请重试', 403)
+                self.sql('DELETE FROM account_recovery WHERE uid=?', (uid,))
+                self.sql('DELETE FROM sessions WHERE uid=?', (uid,))
+        stale = [s for s, (owner, token, _) in self.clients.items()
+                 if owner == uid and (op != 'revoke' or token != req[TOKEN])]
+        await asyncio.gather(*(s.close(code=1008) for s in stale), return_exceptions=True)
+        result = web.json_response({'ok': True})
+        if op != 'revoke':
+            result.del_cookie('mrl_sid', path='/')
+        return result
 
     async def avatar(self, req):
         choice = (await payload(req)).get('avatar')
@@ -488,6 +590,10 @@ class Chat:
         uid = self.auth(req)
         sock = web.WebSocketResponse(heartbeat=25, max_msg_size=1024, compress=False)
         await sock.prepare(req)
+        if not self.sql('SELECT 1 FROM sessions WHERE token=? AND expires>?',
+                        (req[TOKEN], time.time())).fetchone():
+            await sock.close(code=1008)
+            return sock
         queue = asyncio.Queue(maxsize=64)
         self.clients[sock] = (uid, req[TOKEN], queue)
 
@@ -496,6 +602,9 @@ class Chat:
                 async with asyncio.timeout(max(0, req[EXPIRY] - time.time())):
                     while True:
                         rid, event = await queue.get()
+                        if not self.sql('SELECT 1 FROM sessions WHERE token=? AND expires>?',
+                                        (req[TOKEN], time.time())).fetchone():
+                            break
                         if event['type'] == 'message' and not self.sql(
                             'SELECT 1 FROM members WHERE rid=? AND uid=?', (rid, uid)).fetchone():
                             continue
@@ -533,6 +642,9 @@ def create_app(data=None, webroot=None):
         web.get('/', chat.static), web.get('/ws', chat.socket),
         web.get('/api/me', chat.me), web.post('/api/register', chat.login),
         web.post('/api/avatar', chat.avatar),
+        web.get('/api/account', chat.account),
+        web.post('/api/account/{op:password|revoke|recovery}', chat.security),
+        web.post('/api/reset', chat.security),
         web.post('/api/login', chat.login), web.post('/api/logout', chat.logout),
         web.post('/api/rooms', chat.change), web.post('/api/join', chat.change),
         web.post('/api/rooms/{rid}/{op:rotate|remove|leave}', chat.change),

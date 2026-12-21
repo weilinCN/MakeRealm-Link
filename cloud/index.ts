@@ -3,6 +3,7 @@ import {media} from "./media";
 import html from "./index.html?raw";
 import css from "./style.css?raw";
 import client from "./app.js?raw";
+import motion from "./motion.js?raw";
 
 import logo from "./link.svg?raw";
 async function route(req:Request,env:any) {
@@ -12,7 +13,8 @@ async function route(req:Request,env:any) {
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css")return new Response(css,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.3"});
+   if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.4"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");

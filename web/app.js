@@ -52,12 +52,14 @@ function toast(msg){
  t.textContent=msg instanceof Error?msg.message:msg;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)
 }
 function modal(title,...nodes){
+ LinkMotion.forgetPhoto();
  $('dialog h3').textContent=title;panel.replaceChildren(...nodes);
  dlg.dataset.context=active?'room':'general';if(!dlg.open)dlg.showModal();else motion(panel,'arrive')
 }
-dlg.onclick=e=>{if(e.target===dlg){let r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}};
-$('dialog header button').onclick=()=>dlg.close();
-dlg.onclose=()=>{panel.replaceChildren();document.body.append($('#toast'))};
+dlg.onclick=e=>{if(e.target===dlg){let r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)LinkMotion.dismiss(dlg)}};
+$('dialog header button').onclick=()=>LinkMotion.dismiss(dlg);
+dlg.oncancel=e=>{if(dlg.classList.contains('photoZoom')){e.preventDefault();LinkMotion.dismiss(dlg)}};
+dlg.onclose=()=>{if(dlg.open)return;LinkMotion.forgetPhoto();panel.replaceChildren();document.body.append($('#toast'))};
 function field(label,id,placeholder='',val=''){
  const l=el('label',label),i=el('input');i.placeholder=placeholder;i.value=val;i.id=id;l.append(i);return l
 }
@@ -65,39 +67,150 @@ function guarded(b,fn){return async()=>{if(b.disabled)return;b.disabled=true;try
 function action(txt,fn,id,cls='primary'){const b=button(txt,null,id,cls);b.onclick=guarded(b,fn);return b}
 async function api(path,body){
  const session=me;
- let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store',signal:AbortSignal.timeout(15000)}:{method:'POST',signal:AbortSignal.timeout(30000),body:JSON.stringify(body),headers:{'Content-Type':'application/json'}})}
+ const headers=session?{'X-MRL-User':String(session.id)}:{};
+ let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store',headers,signal:AbortSignal.timeout(15000)}:{method:'POST',signal:AbortSignal.timeout(30000),body:JSON.stringify(body),headers:{...headers,'Content-Type':'application/json'}})}
  catch{throw Error('无法连接服务器，请检查网络')}
  const data=await r.json().catch(()=>({}));
- if(!r.ok){if(r.status===401&&me&&session===me)reset();throw Error(data.error||'请求失败 '+r.status)}
+ if(!r.ok){if(r.status===401&&me&&session?.id===me.id)reset();throw Error(data.error||'请求失败 '+r.status)}
+ if(session&&session.id!==me?.id)throw Error("请重新登录");
  return data
 }
 function reset(){
  cloudSession?.stop();cloudSession=null;cloudReady=false;
+ $('#remember').checked=false;$('#confirmPwd').value='';$('#user').value='';$('#toast').hidden=true;
+ $('#title').textContent=$('#name').textContent=$('#meta').textContent=search.value='';
+ $('#stack').replaceChildren();$('#avatar').textContent='';$('#replying').replaceChildren();
  filterUnread=false;$('#unreadOnly').title='只看未读';$('#unreadOnly').setAttribute('aria-label','只看未读');$('#unreadOnly').setAttribute('aria-pressed','false');setFocusView(false);auth(false);$('#registrationCode').value='';
  me=active=null;epoch++;ws?.close();ws=null;dlg.close();rooms=[];messages=[];states.clear();unread.clear();previews.clear();
  list.replaceChildren();pending.remove();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
  $('#gate').hidden=$('#access').hidden=false;$('main').hidden=true;$('#room').hidden=true;$('#welcome').hidden=false;$('#pwd').value=''
 }
+// Authentication state stays in HttpOnly cookies. Tabs only signal that it changed.
+const authEvents=typeof BroadcastChannel==='function'?new BroadcastChannel('mrl-session'):null;
+function signedOut(message){
+ reset();authEvents?.postMessage('logout');if(message)toast(message)
+}
+if(authEvents)authEvents.onmessage=async e=>{
+ if(e.data==='logout'){if(me)reset();return}
+ if(e.data!=='changed'||!me)return;
+ try{const snapshot=await api('me');if(me&&snapshot.user.id!==me.id)reset()}catch{}
+};
+window.addEventListener('pageshow',event=>{if(event.persisted&&me)location.reload()});
+function newPasswordError(value,confirm){
+ const n=[...value].length;
+ if(n<15||n>128)return '新密码需要 15–128 个字符，试试用几个无关的词组成一句话。';
+ if(value!==confirm)return '两次输入的密码不一致。';
+ return ''
+}
+function authFeedback(message=''){
+ const out=$('#loginError');out.hidden=!message;out.textContent=message
+}
+function updateQuality(){
+ const value=$('#pwd').value,n=[...value].length;
+ $('#quality').dataset.level=n===0?0:n<15?1:n>128?1:value===$('#confirmPwd').value?3:2;
+ authFeedback()
+}
 function auth(flag){
+ const form=$('#access'),switching=!form.hidden&&!$('#gate').hidden&&flag!==register;
+ const nodes=[$('#access h1'),$('#intro'),$('.switch'),...form.querySelectorAll(':scope>label:not(:has(input)),:scope>.entry'),$('.authOptions'),$('#enter')];
+ const previous=switching&&LinkMotion.enabled()?nodes.map(n=>n.getBoundingClientRect().top):null;
  $('#access h1').textContent=flag?'创建账号':'欢迎回来';
  $('#intro').textContent=joining?'你收到了一份群聊邀请，'+(flag?'注册':'登录')+'后即可加入':flag?'设置用户名和密码，加入 MakeRealm Link':'登录 MakeRealm Link，继续你的对话';
- reveal(false);
- registration.hidden=cloud||!flag;register=flag;$('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
+ if(register!==flag)$('#pwd').value='';
+ reveal(false);$('#confirmPwd').value='';$('#registrationCode').value='';
+ $('#repeat').hidden=!flag;$('#confirmPwd').required=flag;$('#confirmPwd').disabled=!flag;
+ $('#forgot').hidden=flag;registration.hidden=cloud||!flag;register=flag;
+ $('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
  $('#enter').textContent=flag?'创建账号':'登录';$('#pwd').autocomplete=flag?'new-password':'current-password';
- $('#hint').textContent=flag?'用户名 2–30 位，可用中文、字母、数字、下划线、短横线及点。密码 8–128 位。':''
+ $('#pwd').placeholder=flag?'设置 15–128 个字符的密码':'输入密码';
+ $('#hint').textContent=flag?'用户名 2–30 位，支持中文、字母、数字、下划线、点和短横线。请使用独立密码。':'';
+ updateQuality();
+ if(previous){
+  const delta=nodes.map((n,i)=>previous[i]-n.getBoundingClientRect().top);
+  nodes.forEach((n,i)=>LinkMotion.animate(n,[{translate:'0 '+delta[i]+'px'},{translate:'0 0'}],310))
+ }
 }
+$('#access').oninput=updateQuality;
+$('#remember').title='默认最长登录 12 小时。请勿在共享设备上勾选。';
 $('#login').onclick=()=>auth(false);$('#register').onclick=()=>auth(true);
 if(!cloud)$('#access').append(button(warning,()=>desktop()?.switch_server(),'server',''));
 function native(){if(!cloud&&desktop()?.switch_server)$('#server').textContent=warning+' · 切换服务'}
 window.addEventListener('pywebviewready',native);native();
-$('#access').onsubmit=e=>{
- e.preventDefault();
- const form={username:$('#user').value.trim(),password:$('#pwd').value};
- if(register&&!cloud)form.registrationCode=$('#registrationCode').value.trim();
- guarded($('#enter'),async()=>{try{start(await api(register?'register':'login',form))}catch(e){motion($('#access'),'shake');throw e}})()
+$('#access').onsubmit=async e=>{
+ e.preventDefault();if($('#enter').disabled)return;
+ const form={username:$('#user').value.trim(),password:$('#pwd').value,remember:$('#remember').checked};
+ if(register){
+  const warning=newPasswordError(form.password,$('#confirmPwd').value);
+  if(warning){authFeedback(warning);motion($('#access'),'shake');return}
+  if(!cloud)form.registrationCode=$('#registrationCode').value.trim()
+ }
+ const inputs=Array.from($('#access').querySelectorAll('input:enabled,button:enabled'));
+ inputs.forEach(b=>b.disabled=true);authFeedback();
+ try{
+  const data=await api(register?'register':'login',form);start(data);authEvents?.postMessage('changed');
+  if(register&&!joining)toast('注册成功。可在设置的「账号与安全」中生成恢复码。')
+ }catch(err){motion($('#access'),'shake');authFeedback(err.message)}
+ finally{inputs.forEach(b=>b.disabled=false)}
 };
+function secretField(label,id,kind='current-password',example=''){
+ const l=field(label,id,example),i=l.querySelector('input');i.type='password';i.autocomplete=kind;i.required=true;return l
+}
+function secureForm(title,intro,fields,caption,handle){
+ const form=el('form','','secureForm'),err=el('p','','error');
+ err.setAttribute('role','alert');err.hidden=true;
+ const submit=button(caption,null,'secureSubmit','primary');submit.type='submit';
+ form.append(el('p',intro),...fields,err,submit);
+ form.onsubmit=async event=>{
+  event.preventDefault();if(submit.disabled)return;
+  const values=Object.fromEntries([...form.querySelectorAll('input')].map(n=>[n.id,n.value]));
+  if('newPassword' in values){
+   const warning=newPasswordError(values.newPassword,values.repeated);
+   if(warning){err.hidden=false;err.textContent=warning;return}
+  }
+  err.hidden=true;submit.disabled=true;
+  try{await handle(values,()=>form.isConnected&&dlg.open)}
+  catch(e){if(form.isConnected){err.textContent=e.message;err.hidden=false}}
+  finally{submit.disabled=false}
+ };
+ modal(title,form);form.querySelector('input').focus()
+}
+const replacements=()=>[secretField('新密码','newPassword','new-password','15–128 个字符'),secretField('确认新密码','repeated','new-password','再输入一次新密码')];
+$('#forgot').onclick=()=>{
+ const account=field('用户名','resetName','注册时的用户名',$('#user').value.trim());account.lastChild.required=true;account.lastChild.autocomplete='username';
+ secureForm('找回账号','使用之前在「账号与安全」中保存的恢复码。重置后，恢复码失效，所有设备退出。若忘记密码且未保存恢复码，目前无法自助找回。',[account,secretField('恢复码','recoveryCode','off','粘贴已保存的恢复码'),...replacements()],'重置密码',async v=>{
+  await api('reset',{username:v.resetName.trim(),code:v.recoveryCode.trim(),newPassword:v.newPassword});
+  signedOut('密码已重置，请重新登录并生成新的恢复码。');$('#user').value=v.resetName.trim();$('#pwd').focus()
+ })
+};
+async function accountSecurity(){
+ const before=me?.id,seq=++accountSequence;
+ const data=await api('account');if(me?.id!==before||seq!==accountSequence||!dlg.open)return;
+ const box=el('div','','accountInfo');
+ box.append(avatar(me),el('strong',data.username,'grow'),el('small',data.sessions+' 个登录会话'));
+ const details=el('p','当前会话到期时间为 '+new Date(data.expires*1000).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'})+'。');
+ const current=()=>secretField('当前密码','currentPassword');
+ const change=button('修改密码',()=>secureForm('修改密码','保存后，所有设备退出，原恢复码失效。请重新登录并生成新的恢复码。',[current(),...replacements()],'保存并退出',async v=>{
+  await api('account/password',{password:v.currentPassword,newPassword:v.newPassword});
+  signedOut('密码已更新，请重新登录。')
+ }));
+ const recovery=button(data.hasRecovery?'更换恢复码':'生成恢复码',()=>secureForm('账号恢复码','验证当前密码后生成一枚一次性恢复码。旧码立即失效，新码只显示一次。',[current()],'确认生成',async(v,visible)=>{
+  const result=await api('account/recovery',{password:v.currentPassword});
+  if(!visible()){if(me?.id===before)toast('恢复码已生成。若未保存，请重新生成。');return}
+  const code=el('code',result.code,'recoveryValue');
+  code.tabIndex=0;
+  const save=button('我已保存',()=>dlg.close(),'savedCode','primary');
+  modal('保存恢复码',el('p','请将它保存在私人密码管理器中，不要转发。关闭后无法再次查看。'),code,save)
+ }));
+ const revoke=button('退出其他会话',()=>secureForm('退出其他会话','保留当前会话，其他浏览器和设备将需要重新登录。',[current()],'确认退出其他会话',async(v,visible)=>{
+  await api('account/revoke',{password:v.currentPassword});
+  if(visible()){await accountSecurity();toast('其他会话已退出。')}
+ }),'revokeSessions','danger');
+ revoke.disabled=data.sessions<2;
+ modal('账号与安全',box,details,change,recovery,el('p',data.hasRecovery?'已设置一次性恢复码。':'还没有恢复码。忘记密码时，需用它找回账号。'),revoke)
+}
+let accountSequence=0;
 function start(data){
- me=data.user;$('#pwd').value='';$('#registrationCode').value='';$('#gate').hidden=true;$('main').hidden=false;
+ me=data.user;$('#pwd').value='';$('#confirmPwd').value='';$('#registrationCode').value='';$('#remember').checked=false;$('#gate').hidden=true;$('main').hidden=false;
  $('#name').textContent=me.username;avatar(me,$('#avatar'));update(data);connect();
  paintTheme();if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches)openRoom(orderedRooms()[0])
 }
@@ -228,6 +341,7 @@ function orderedRooms(){
 }
 function nav(){
  const n=$('nav'),pos=n.scrollTop,filter=$('#filter').value.trim().toLowerCase();
+ const oldPositions=LinkMotion.positions(n);
  const focused=n.contains(document.activeElement)?document.activeElement.dataset.rid:null;
  $('#count').textContent=rooms.length||'';n.replaceChildren();
  for(const r of orderedRooms().filter(r=>r.name.toLowerCase().includes(filter)&&(!filterUnread||unread.get(r.id)))){
@@ -242,7 +356,7 @@ function nav(){
   c.append(top,sub);b.append(avatar(r),c);n.append(b);
   if(b.dataset.rid===focused)b.focus({preventScroll:true})
  }
- n.scrollTop=pos;
+ n.scrollTop=pos;LinkMotion.reorder(n,oldPositions);
  if(!n.childElementCount){
   n.append(el('p',filter?'没有匹配的会话':filterUnread?'已读完所有消息':'暂无会话'));
   if(!rooms.length&&!filter&&!filterUnread)n.append(row(button('创建群聊',()=>group(false)),button('加入群聊',()=>group(true))));
@@ -304,11 +418,17 @@ function group(join){
  modal(join?'加入群聊':'创建群聊',f,el('p',cloud?(join?'加入后即可查看群聊记录。':'创建后可从成员列表分享邀请码。'):warning),b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
 }
 $('#prefs').onclick=()=>{
- const controls=[themes(),el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ const controls=[themes(),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ const reduce=button('减少动态效果',()=>{
+  LinkMotion.toggle();reduce.setAttribute('aria-pressed',String(LinkMotion.reduced))
+ },'reduceMotion');
+ reduce.setAttribute('aria-pressed',String(LinkMotion.reduced));reduce.disabled=minimal.matches;
+ if(minimal.matches)reduce.textContent='减少动态效果（跟随系统）';
+ controls.splice(1,0,reduce);
  if(desktop()?.pin)controls.push(action('切换窗口置顶',async()=>toast(await desktop().pin()?'已置顶':'已取消置顶'),'pin','secondary'));
  if(cloud)controls.push(el('p','每个附件最多 20 MB，每个账号可存储 128 MB 附件。'));
  if(!cloud&&desktop()?.switch_server)controls.push(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
- controls.push(action('退出登录',async()=>{await api('logout',{});reset()},'logout','danger'));
+ controls.push(action('退出登录',async()=>{await api('logout',{});signedOut()},'logout','danger'));
  modal(me.username,...controls)
 };
 function confirmAction(title,detail,fn){
@@ -338,7 +458,9 @@ $('#members').onclick=()=>{
 function back(){
  setFocusView(false);active=null;epoch++;$('#room').hidden=true;$('#welcome').hidden=false;list.replaceChildren();messages=[];nav()
 }
-$('#back').onclick=back;
+$('#back').onclick=()=>{
+ back();LinkMotion.animate($('aside'),[{transform:'translateX(-18px)',opacity:.4},{transform:'none',opacity:1}],280)
+};
 function meta(){
  $('#title').textContent=active.name;
  $('#meta').textContent=active.members.length+' 位成员'+((cloud?cloudReady:ws?.readyState===1)?'':' · 正在连接…');
@@ -357,10 +479,11 @@ function fileLink(f){
 function viewAsset(f,item){
  const isImage=f.mime.startsWith('image/'),v=el(isImage?'img':'video');
  v.src=f.url;v.alt=f.name;
- if(isImage){v.onclick=()=>dlg.close()}else{v.controls=true;v.playsInline=true}
+ if(isImage){v.onclick=()=>LinkMotion.dismiss(dlg)}else{v.controls=true;v.playsInline=true}
  const link=el('a','下载原件 · '+size(f.size));link.download=f.name;link.href=f.url;link.className='original';
  const extra=item?[button('回复这张图片',()=>{dlg.close();if(item.isConnected)item.querySelector('.reply').click()})]:[];
- modal(f.name,v,link,...extra)
+ modal(f.name,v,link,...extra);
+ if(isImage&&item)LinkMotion.zoom(dlg,v,item.querySelector("img"))
 }
 function library(){
  const files=messages.filter(m=>m.file).reverse(),grid=el('div','','mediaGrid'),tabs=el('div','','mediaTabs');
@@ -417,10 +540,12 @@ function renderEmpty(){
 }
 
 function openRoom(r){
- motion($('#room'),'arrive');active=r;epoch++;messages=[];more=false;unread.delete(r.id);
+ active=r;epoch++;messages=[];more=false;unread.delete(r.id);
  $('#room').hidden=false;$('#welcome').hidden=true;$('#lookup').hidden=true;search.value='';
  $('#latest').hidden=true;$('#older').hidden=true;list.replaceChildren(el('p','加载中…'));
- meta();nav();editor();historyPage().catch(e=>toast(e))
+ meta();nav();editor();motion($('#roomName'),'arrive');
+ const revision=epoch;
+ historyPage().then(()=>{if(epoch===revision)LinkMotion.history(list)}).catch(e=>toast(e))
 }
 let pinnedToEnd=true;
 function bottom(){pinnedToEnd=true;timeline.scrollTop=timeline.scrollHeight;$('#latest').hidden=true}
@@ -429,7 +554,7 @@ timeline.onscroll=()=>{pinnedToEnd=near();if(pinnedToEnd)$('#latest').hidden=tru
 new ResizeObserver(()=>{
  if(active&&pinnedToEnd&&$('#lookup').hidden)bottom()
 }).observe(timeline);
-$('#latest').onclick=bottom;
+$('#latest').onclick=()=>timeline.scrollTo({top:timeline.scrollHeight,behavior:LinkMotion.reduced?'instant':'smooth'});
 async function historyPage(dir=''){
  const key=epoch,room=active.id;
  let pivot=dir==='before'?messages[0]?.id:messages.at(-1)?.id;
@@ -454,9 +579,12 @@ function receive(m){
  if((previews.get(m.roomId)?.id||0)<m.id)previews.set(m.roomId,m);
  if(active?.id!==m.roomId){if(m.user.id!==me.id)unread.set(m.roomId,1+(unread.get(m.roomId)||0));nav();return}
  nav();if(messages.some(x=>x.id===m.id))return;
- const scroll=near()||m.user.id===me.id,prev=messages.at(-1);messages.push(m);
+ const scroll=near()||m.user.id===me.id,prev=messages.at(-1);
+ const oldTop=scroll&&LinkMotion.enabled()?list.lastElementChild?.getBoundingClientRect().top:null;
+ messages.push(m);
  if(!prev||prev.id>m.id||search.value){messages.sort((a,b)=>a.id-b.id);render()}else appendMessage(m,prev);
- if(!search.value&&list.lastElementChild)motion(list.lastElementChild,'bubbleIn');if(scroll)bottom();else $('#latest').hidden=false
+ if(scroll)bottom();else $('#latest').hidden=false;
+ if(!search.value&&scroll&&messages.at(-1)===m)LinkMotion.arrived(list.lastElementChild,timeline,oldTop)
 }
 function render(){
  $('#older').hidden=!more;list.replaceChildren();
@@ -484,7 +612,7 @@ function appendMessage(m,prev){
   const quote=button(ref?summary(ref):'回复早前消息',()=>{
    const source=document.getElementById('msg-'+m.replyId);
    if(!source)return toast('请先加载或显示原消息');
-   source.scrollIntoView({block:'center',behavior:minimal.matches?'instant':'smooth'});motion(source,'flash')
+   source.scrollIntoView({block:'center',behavior:LinkMotion.reduced?'instant':'smooth'});motion(source,'flash')
   },'','quote');bubble.append(quote)
  }
  if(m.file){
@@ -532,7 +660,11 @@ list.addEventListener('pointermove',e=>{
   if(Math.abs(dx)<12)return
  }
  const {item}=gesture;gesture.dx=dx;
- if(!item.classList.contains("selected"))revealTools(item,gesture.y);item.classList.toggle('ready',Math.abs(dx)>=54);
+ if(!item.classList.contains('selected'))revealTools(item,gesture.y);
+ if(Math.abs(dx)>=54&&!item.classList.contains('ready')){
+  LinkMotion.animate(item.querySelector('.reply svg'),[{transform:'scale(.8)'},{transform:'scale(1.24)',offset:.52},{transform:'none'}],215)
+ }
+ item.classList.toggle('ready',Math.abs(dx)>=54);
  const outward=item.classList.contains('mine')?dx>0:dx<0;
  item.style.setProperty('--slide',Math.sign(dx)*Math.min(outward?10:24,Math.abs(dx)*.4)+'px')
 });
@@ -557,7 +689,7 @@ list.addEventListener('click',e=>{
 const replyBar=row();replyBar.id='replying';$('#composer').prepend(replyBar);
 const pending=el('article','','item mine');
 function editor(){
- const s=state();draft.value=s.text;draft.disabled=!!s.busy;
+ const s=state();$('#composer').setAttribute('aria-busy',String(!!s.busy));draft.value=s.text;draft.disabled=!!s.busy;
  pending.remove();
  if(cloud&&s.busy&&!messages.some(m=>m.user.id===me.id&&m.nonce===s.nonce)){
   const body=el('div');
@@ -595,7 +727,7 @@ document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault()
 function upload(path,data,s){
  return new Promise((resolve,reject)=>{
   const fd=new FormData();for(const [k,v] of Object.entries(data))fd.append(k,v);fd.append('file',s.file);
-  const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.responseType='json';x.timeout=300000;
+  const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.setRequestHeader('X-MRL-User',String(me.id));x.responseType='json';x.timeout=300000;
   x.ontimeout=()=>reject(Error('上传超时，请重试'));
   x.upload.onprogress=e=>{if(active&&state()===s&&e.lengthComputable)$('#attachment strong').textContent='上传中 '+Math.round(100*e.loaded/e.total)+'%'};
   x.onload=()=>x.status>=200&&x.status<300?resolve(x.response):reject(Error(x.response?.error||'上传失败'));
@@ -608,7 +740,7 @@ $('#composer').onsubmit=async e=>{
  s.nonce??=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
  const path='rooms/'+room+'/messages',data={text:s.text.trim(),ai:!!s.ai,nonce:s.nonce};
  if(s.reply)data.replyId=s.reply.id;
- s.busy=true;editor();
+ s.busy=true;LinkMotion.press($('#send'));editor();
  try{
   const m=await(s.file?upload(path,data,s):api(path,data));
   if(states.get(room)!==s)return;
@@ -649,7 +781,7 @@ const scheme=matchMedia('(prefers-color-scheme: dark)'),minimal=matchMedia('(pre
 let mode='auto';
 try{mode=localStorage.getItem('mrl-appearance')||mode}catch{}
 function motion(node,name){
- if(minimal.matches)return;
+ if(LinkMotion.reduced)return;
  node.classList.remove(name);void node.offsetWidth;node.classList.add(name)
 }
 function paintTheme(){
@@ -658,20 +790,21 @@ function paintTheme(){
  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)));
  icon($('#themeQuick'),dark?'sun':'moon')
 }
-function setTheme(value){
+function setTheme(value,origin){
+ if(value===mode)return;
  mode=value;try{localStorage.setItem('mrl-appearance',value)}catch{}
- paintTheme()
+ LinkMotion.theme(origin,paintTheme)
 }
 function themes(){
  const t=el('div','','themes');
  for(const [v,i,label] of [['light','sun','浅色'],['auto','auto','跟随系统'],['dark','moon','深色']]){
-  const b=button('',()=>setTheme(v),'','');b.title=label;b.dataset.mode=v;b.setAttribute('aria-pressed',String(mode===v));icon(b,i);t.append(b)
+  const b=button('',()=>setTheme(v,b),'','');b.title=label;b.dataset.mode=v;b.setAttribute('aria-pressed',String(mode===v));icon(b,i);t.append(b)
  }
  return t
 }
 $('.mast .themes').append(...Array.from(themes().children));
 scheme.addEventListener('change',paintTheme);paintTheme();
-$('#themeQuick').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+$('#themeQuick').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',$('#themeQuick'));
 function reveal(on){
  $('#pwd').type=on?'text':'password';const b=$('#togglePwd');
  b.title=on?'隐藏密码':'显示密码';b.setAttribute('aria-pressed',String(on));icon(b,on?'blind':'eye')
@@ -691,6 +824,7 @@ for(const side of [-1,1]){
  }
  engraving.append(group)
 }
+LinkMotion.rings(engraving);
 document.addEventListener('keydown',e=>{
  if(dlg.open||!me||!active)return;
  if((e.metaKey||e.ctrlKey)&&e.key==='f'){e.preventDefault();if($('#lookup').hidden)$('#find').click();else search.select()}

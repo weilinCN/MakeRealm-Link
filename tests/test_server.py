@@ -5,6 +5,8 @@ No user accounts, network services, or API keys are needed.
 """
 import asyncio
 import base64
+import sqlite3
+import time
 import tempfile
 import unittest
 import uuid
@@ -98,6 +100,94 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.api(alice, "/api/logout", {})
         async with client.post("/api/rooms", cookies=token, json={"name": "unauthorized"}) as res:
             self.assertEqual(res.status, 401)
+
+    async def test_sessions_and_credentials(self):
+        a = await self.account("Alice")
+        b = self.browser()
+        with self.assertRaises(aiohttp.WSServerHandshakeError):
+            await a.ws_connect("/ws", headers={"X-MRL-User":"0"})
+        async with a.post("/api/rooms", json={"name":"test"}, headers={"X-MRL-User":"2"}) as bad:
+            self.assertEqual(bad.status, 401)
+        async with a.get("/api/account", headers={"X-MRL-User":"1"}) as good:
+            self.assertEqual(good.status, 200)
+        self.assertFalse((await self.api(a, "/api/account"))["hasRecovery"])
+        async with b.post("/api/login", json={"username":"alice","password":PASSWORD,"remember":True}) as res:
+            self.assertEqual(int(res.cookies['mrl_sid']['max-age']), server.SESSION)
+        first, second = await self.socket(a), await self.socket(b)
+        for client, duration in [(a,43200),(b,server.SESSION)]:
+            acc = await self.api(client, "/api/account")
+            self.assertEqual(acc["sessions"], 2)
+            self.assertAlmostEqual(acc["expires"]-time.time(), duration, delta=5)
+        for op in ("password", "revoke", "recovery"):
+            async with a.post("/api/account/"+op, json={"password":"wrongSecret"}) as bad:
+                self.assertEqual(bad.status,403)
+        await self.api(a, "/api/account/revoke", {"password":PASSWORD})
+        self.assertEqual((await self.api(a, "/api/account"))["sessions"],1)
+        self.assertIn((await second.receive(timeout=2)).type,(aiohttp.WSMsgType.CLOSE,aiohttp.WSMsgType.CLOSED))
+        self.assertEqual((await b.get("/api/me")).status,401)
+        await self.api(a, "/api/account/recovery", {"password":PASSWORD})
+        body={"password":PASSWORD,"newPassword":PASSWORD}
+        self.assertEqual((await a.post("/api/account/password",json=body)).status,400)
+        body["newPassword"]="雪山和月亮-Blue-Dawn-🌊"
+        await self.api(a, "/api/account/password", body)
+        self.assertIn((await first.receive(timeout=2)).type,(aiohttp.WSMsgType.CLOSE,aiohttp.WSMsgType.CLOSED))
+        self.assertEqual((await a.get("/api/me")).status,401)
+        await self.api(b, "/api/login", {"username":"Alice","password":body["newPassword"]})
+        self.assertFalse((await self.api(b, "/api/account"))["hasRecovery"])
+
+    async def test_session_expiry_closes_websocket(self):
+        c = await self.account("Alice")
+        db = sqlite3.connect(self.data / "link.sqlite3")
+        try:
+            with db:
+                db.execute("UPDATE sessions SET expires=?", (int(time.time()) + 2,))
+        finally:
+            db.close()
+        sock = await self.socket(c)
+        self.assertIn((await sock.receive(timeout=4)).type,
+                      (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED))
+        self.assertEqual((await c.get("/api/account")).status, 401)
+
+    async def test_one_time_reset(self):
+        a = await self.account("Alice")
+        b = self.browser()
+        socket = await self.socket(a)
+        async def generate():
+            return (await self.api(a, "/api/account/recovery", {"password":PASSWORD}))["code"]
+        old,new = await generate(), await generate()
+        self.assertEqual(len(new.replace("-", "")),40)
+        self.assertTrue((await self.api(a,"/api/account"))["hasRecovery"])
+        body={"username":"Alice","code":old,"newPassword":"a-new-test-password"}
+        self.assertEqual((await b.post("/api/reset", json=body)).status,403)
+        body["code"]=new.lower()
+        results = await asyncio.gather(*(b.post("/api/reset", json=body) for _ in range(2)))
+        self.assertEqual(sorted(r.status for r in results),[200,403])
+        self.assertIn((await socket.receive(timeout=2)).type,(aiohttp.WSMsgType.CLOSE,aiohttp.WSMsgType.CLOSED))
+        self.assertEqual((await a.get("/api/me")).status,401)
+        self.assertEqual((await b.post("/api/reset",json=body)).status,403)
+        creds={"username":"Alice","password":PASSWORD}
+        self.assertEqual((await a.post("/api/login", json=creds)).status,401)
+        creds["password"]=body["newPassword"]
+        async with b.post("/api/login",json=creds) as res:
+            self.assertEqual(res.status,200)
+            self.assertFalse(res.cookies['mrl_sid']['max-age'])
+        self.assertFalse((await self.api(b, "/api/account"))["hasRecovery"])
+
+    async def test_password_policy_and_legacy(self):
+        c = self.browser()
+        name = "username-of-length15"
+        for weak in ("only-eight",name,"12345678901234567890","abcde"*4,"😆"*16,"a"*129):
+            async with c.post("/api/register",json={"username":name,"password":weak}) as res:
+                self.assertEqual(res.status,400)
+        salt=b'unit-test-only'
+        digest=await asyncio.to_thread(server.password_hash,"legacy88",salt)
+        db=sqlite3.connect(self.data / "link.sqlite3")
+        try:
+            with db:
+                db.execute("INSERT INTO users VALUES(NULL,?,?,?,?)",(name,name,salt,digest))
+        finally:
+            db.close()
+        await self.api(c,"/api/login", {"username":name,"password":"legacy88"})
 
     async def test_two_way_delivery_and_manual_ai(self):
         alice, bob, room = await self.group()

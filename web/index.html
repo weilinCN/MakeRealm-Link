@@ -2,18 +2,25 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><link rel="icon" href="/link.svg"><title>MakeRealm Link</title>
-<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+<link rel="stylesheet" href="/style.css"><script defer src="/motion.js"></script><script defer src="/app.js"></script>
 </head><body>
 <template id="logo"><svg viewBox="0 0 48 40" width="44" height="38" fill="none" aria-hidden="true"><g transform="rotate(-32 24 20)" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"><circle cx="15" cy="20" r="11.6"/><circle cx="33" cy="20" r="11.6"/><path d="M24 12.7a11.6 11.6 0 0 1 0 14.6"/></g></svg></template>
 <section id="gate">
 <div id="scenery" aria-hidden="true"><svg viewBox="0 0 640 550" fill="none" stroke="currentColor"></svg></div>
 <div class="mast"><div class="wordmark"><div class="mark"></div><span>MakeRealm <b>Link</b></span></div><div class="themes" role="group" aria-label="外观"></div></div>
-<form id="access" hidden>
+<form id="access" hidden method="post" action="/api/login">
 <h1>欢迎回来</h1><p id="intro">登录 MakeRealm Link，继续你的对话</p>
 <div class="switch"><button id="login" type="button" aria-pressed="true">登录</button><button id="register" type="button" aria-pressed="false">注册</button></div>
-<label for="user">用户名</label><div class="entry"><span data-i="person"></span><input id="user" autocomplete="username" required placeholder="输入用户名"></div>
-<label for="pwd">密码</label><div class="entry"><span data-i="lock"></span><input id="pwd" type="password" autocomplete="current-password" required placeholder="输入密码"><button id="togglePwd" type="button" title="显示密码" data-i="eye"></button></div>
-<small id="hint"></small><button class="primary" id="enter">登录</button>
+<label for="user">用户名</label><div class="entry"><span data-i="person"></span><input id="user" name="username" autocomplete="username" required placeholder="输入用户名"></div>
+<label for="pwd">密码</label><div class="entry"><span data-i="lock"></span><input id="pwd" name="password" type="password" autocomplete="current-password" required placeholder="输入密码"><button id="togglePwd" type="button" title="显示密码" data-i="eye"></button></div>
+<div id="repeat" hidden>
+<div id="quality" aria-hidden="true"><i></i><i></i><i></i></div>
+<label for="confirmPwd">确认密码</label>
+<div class="entry"><span data-i="lock"></span><input id="confirmPwd" type="password" autocomplete="new-password" disabled placeholder="再输入一次密码"></div>
+</div>
+<small id="hint"></small>
+<div class="authOptions"><label><input type="checkbox" id="remember">保持登录 14 天</label><button type="button" id="forgot">忘记密码？</button></div>
+<p id="loginError" role="alert" hidden></p><button class="primary" id="enter">登录</button>
 </form>
 </section>
 <main hidden>
