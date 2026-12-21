@@ -138,10 +138,52 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TimeoutError):
             await asyncio.wait_for(self.next_message(outsider_socket), timeout=0.3)
         for client in (bob, outsider):
+            self.assertEqual((await self.api(client, "/api/me"))["rooms"], [])
             async with client.get(self.messages) as res:
                 self.assertIn(res.status, (403, 404))
             async with client.post(self.messages, json={"text": "not a member"}) as res:
                 self.assertIn(res.status, (403, 404))
+
+    async def test_inbox_preview_order_and_scope(self):
+        alice, bob, first = await self.group()
+        self.assertIsNone(first["last"])
+        second = (await self.api(alice, "/api/rooms", {"name": "项目进度"}))["selectedRoom"]
+        await self.api(bob, self.messages, {"text": "Old"})
+        await self.api(alice, f"/api/rooms/{second}/messages", {"text": "Private"})
+        state = await self.api(alice, "/api/me")
+        self.assertEqual([r["id"] for r in state["rooms"]], [second, first["id"]])
+        msg = await self.api(bob, self.messages, {"text": "🪐" * 102, "ai": True})
+        last = {"id": msg["id"], "time": msg["time"], "user": msg["user"],
+                "text": "🪐" * 100, "ai": True, "file": None}
+        self.assertEqual((await self.api(alice, "/api/me"))["rooms"][0]["last"], last)
+        visible = (await self.api(bob, "/api/me"))["rooms"]
+        self.assertEqual(len(visible), 1)
+        self.assertNotIn("invite", visible[0])
+        self.assertEqual(visible[0]["last"], last)
+
+    async def test_avatar_is_per_account_and_shared_only_with_room_peers(self):
+        alice, bob, _ = await self.group()
+        guest = self.browser()
+        async with guest.post("/api/avatar", json={"avatar": 1}) as res:
+            self.assertEqual(res.status, 401)
+        for invalid in (-1, 9, 2.5, True, "1", None):
+            async with alice.post("/api/avatar", json={"avatar": invalid}) as res:
+                self.assertEqual(res.status, 400)
+        original = await self.api(bob, "/api/me")
+        self.assertIsNone(original["user"]["avatar"])
+        other = await self.socket(await self.account("Guest"))
+        peer = await self.socket(bob)
+        for index in (0, 8):
+            update = await self.api(alice, "/api/avatar", {"avatar": index, "uid": original["user"]["id"]})
+            self.assertEqual(update["user"]["avatar"], index)
+            self.assertEqual(await asyncio.wait_for(peer.receive_json(), 2), {"type": "rooms"})
+            state = await self.api(bob, "/api/me")
+            self.assertEqual(state["user"], original["user"])
+            self.assertEqual(state["rooms"][0]["members"], [update["user"], original["user"]])
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(other.receive_json(), 0.2)
+        signed_in = await self.account("Alice", action="login")
+        self.assertEqual((await self.api(signed_in, "/api/me"))["user"]["avatar"], 8)
 
     async def upload(self, client, name, raw, mime):
         form = aiohttp.FormData()
@@ -188,6 +230,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         returning = await self.account("Alice", action="login")
         state = await self.api(returning, "/api/me")
         self.assertEqual(state["rooms"][0]["id"], room["id"])
+        self.assertEqual(state["rooms"][0]["last"]["file"], {"name": "preview.png", "mime": "image/png"})
         messages = (await self.api(returning, self.messages))["messages"]
         self.assertEqual(messages[0]["file"], file)
         async with returning.get(file["url"]) as res:

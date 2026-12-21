@@ -54,3 +54,8 @@ CREATE TABLE `users` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `users_canonical_unique` ON `users` (`canonical`);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `user_avatars` (
+	`uid` integer PRIMARY KEY NOT NULL,
+	`avatar` integer NOT NULL
+);

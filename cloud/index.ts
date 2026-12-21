@@ -5,20 +5,14 @@ import css from "./style.css?raw";
 import client from "./app.js?raw";
 
 import logo from "./link.svg?raw";
-import dawn from "./dawn.webp?inline";
-import night from "./night.webp?inline";
 async function route(req:Request,env:any) {
  const url=new URL(req.url), path=url.pathname;
  if(req.method==="GET"){
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
-   if(path==="/dawn.webp"||path==="/night.webp"){
-     const image=path==="/night.webp"?night:dawn;
-     return new Response(Uint8Array.from(atob(image.split(",")[1]),v=>v.charCodeAt(0)),{headers:{"Content-Type":"image/webp","Cache-Control":"public,max-age=86400"}});
-   }
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css")return new Response(css,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.2"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.3"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
@@ -46,5 +40,3 @@ export default {
    return new Response(result.body,{status:result.status,headers})
  }
 };
-
-

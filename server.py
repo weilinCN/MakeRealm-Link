@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import hashlib
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -25,6 +26,8 @@ PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(
  id INTEGER PRIMARY KEY, username TEXT NOT NULL, canonical TEXT UNIQUE NOT NULL,
  salt BLOB NOT NULL, digest BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS user_avatars(
+ uid INTEGER PRIMARY KEY REFERENCES users, avatar INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
  token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, expires INTEGER);
 CREATE TABLE IF NOT EXISTS rooms(
@@ -69,7 +72,6 @@ async def payload(req):
         buf.extend(chunk)
         if len(buf) > 65536:
             raise Problem('请求过大', 413)
-    import json
     value = json.loads(buf.decode())
     if not isinstance(value, dict):
         raise Problem('需要 JSON 对象')
@@ -253,14 +255,33 @@ class Chat:
             (rid,))]
 
     def snapshot(self, uid, selected=None):
-        profile = user(self.sql('SELECT id uid,username FROM users WHERE id=?', (uid,)).fetchone())
+        profile = dict(self.sql('SELECT u.id,u.username,v.avatar FROM users u '
+                                'LEFT JOIN user_avatars v ON v.uid=u.id WHERE u.id=?',
+                                (uid,)).fetchone())
         rooms = []
-        for row in self.sql('SELECT r.* FROM rooms r JOIN members m ON m.rid=r.id '
-                            'WHERE m.uid=? ORDER BY m.rowid', (uid,)):
-            item = dict(row)
-            if uid != item['owner']:
-                item.pop('invite')
-            item['members'] = self.members(item['id'])
+        # One indexed history lookup per joined room, independent of group size.
+        inbox = """
+            SELECT r.id,r.name,r.owner,CASE WHEN r.owner=s.uid THEN r.invite END invite,
+                   (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar))
+                    FROM (SELECT u.id member,u.username label,v.avatar FROM members m
+                          JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
+                          WHERE m.rid=r.id ORDER BY m.rowid)) roster,
+                   t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,
+                   t.ai,t.name filename,t.mime
+            FROM members s JOIN rooms r ON r.id=s.rid
+            LEFT JOIN messages t ON t.id=(SELECT id FROM messages WHERE rid=s.rid ORDER BY id DESC LIMIT 1)
+            LEFT JOIN users a ON a.id=t.uid
+            WHERE s.uid=? ORDER BY t.id DESC,s.rowid
+        """
+        for row in self.sql(inbox, (uid,)):
+            item = dict(id=row['id'], name=row['name'], owner=row['owner'],
+                        members=json.loads(row['roster']), last=None)
+            if row['invite']:
+                item['invite'] = row['invite']
+            if row['mid'] is not None:
+                file = dict(name=row['filename'], mime=row['mime']) if row['filename'] else None
+                item['last'] = dict(id=row['mid'], time=row['ts'], user=user(row),
+                                    text=row['snippet'], ai=bool(row['ai']), file=file)
             rooms.append(item)
         return web.json_response(dict(user=profile, rooms=rooms, selectedRoom=selected))
 
@@ -312,6 +333,25 @@ class Chat:
 
     async def me(self, req):
         return self.snapshot(self.auth(req))
+
+    async def avatar(self, req):
+        choice = (await payload(req)).get('avatar')
+        uid = self.auth(req)
+        self.limit(('avatar', uid), 24)
+        if type(choice) is not int or not 0 <= choice <= 8:
+            raise Problem('请选择有效的头像')
+        with self.db:
+            updated = self.sql('INSERT INTO user_avatars(uid,avatar) VALUES(?,?) '
+                               'ON CONFLICT(uid) DO UPDATE SET avatar=excluded.avatar '
+                               'WHERE avatar<>excluded.avatar', (uid, choice))
+        if updated.rowcount:
+            # Notify each shared account only once, even across several groups.
+            audience = {uid}
+            audience.update(row['uid'] for row in self.sql(
+                'SELECT DISTINCT p.uid FROM members s JOIN members p ON p.rid=s.rid WHERE s.uid=?',
+                (uid,)))
+            self.emit_to(audience, None, {'type': 'rooms'})
+        return self.snapshot(uid)
 
     async def change(self, req):
         d = await payload(req)
@@ -434,6 +474,9 @@ class Chat:
 
     def broadcast(self, rid, event, extra=()):
         audience = {u['id'] for u in self.members(rid)}.union(extra)
+        self.emit_to(audience, rid, event)
+
+    def emit_to(self, audience, rid, event):
         for sock, (uid, _, queue) in list(self.clients.items()):
             if uid in audience and not sock.closed:
                 try:
@@ -489,6 +532,7 @@ def create_app(data=None, webroot=None):
     app.add_routes([
         web.get('/', chat.static), web.get('/ws', chat.socket),
         web.get('/api/me', chat.me), web.post('/api/register', chat.login),
+        web.post('/api/avatar', chat.avatar),
         web.post('/api/login', chat.login), web.post('/api/logout', chat.logout),
         web.post('/api/rooms', chat.change), web.post('/api/join', chat.change),
         web.post('/api/rooms/{rid}/{op:rotate|remove|leave}', chat.change),

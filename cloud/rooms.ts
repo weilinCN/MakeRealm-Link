@@ -41,19 +41,30 @@ async function limit(db: any, key: string, cap: number, ttl = 60) {
 
 async function snapshot(db: any, uid: number, selectedRoom: number|null = null) {
   const [profile,list] = await db.batch([
-    db.prepare("SELECT id,username FROM users WHERE id=?").bind(uid),
+    db.prepare(`SELECT u.id,u.username,v.avatar FROM users u
+      LEFT JOIN user_avatars v ON v.uid=u.id WHERE u.id=?`).bind(uid),
+    // One indexed history lookup per joined room, independent of group size.
     db.prepare(`SELECT r.id,r.name,r.owner,CASE WHEN r.owner=s.uid THEN r.invite END invite,
-      u.id memberId,u.username FROM members s JOIN rooms r ON r.id=s.rid
-      JOIN members m ON m.rid=r.id JOIN users u ON u.id=m.uid WHERE s.uid=?
-      ORDER BY s.rowid,m.rowid`).bind(uid)
+      (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar))
+       FROM (SELECT u.id member,u.username label,v.avatar FROM members m
+             JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
+             WHERE m.rid=r.id ORDER BY m.rowid)) roster,
+      t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,t.ai,t.name filename,t.mime
+      FROM members s JOIN rooms r ON r.id=s.rid
+      LEFT JOIN messages t ON t.id=(SELECT id FROM messages WHERE rid=s.rid ORDER BY id DESC LIMIT 1)
+      LEFT JOIN users a ON a.id=t.uid
+      WHERE s.uid=? ORDER BY t.id DESC,s.rowid`).bind(uid)
   ]);
   if(!profile.results.length) fail("请重新登录",401);
-  const grouped = new Map<number,any>();
-  for(const {id,name,owner,invite,memberId,username} of list.results) {
-    if (!grouped.has(id)) grouped.set(id,{id,name,owner,...(invite ? {invite}:{}),members:[]});
-    grouped.get(id).members.push({id:memberId,username});
-  }
-  return Response.json({user:profile.results[0],rooms:Array.from(grouped.values()),selectedRoom});
+  const rooms = list.results.map((r:any)=>({
+    id:r.id, name:r.name, owner:r.owner, ...(r.invite ? {invite:r.invite} : {}),
+    members:JSON.parse(r.roster),
+    last:r.mid==null ? null : {
+      id:r.mid, time:r.ts, user:{id:r.uid,username:r.username}, text:r.snippet, ai:!!r.ai,
+      file:r.filename ? {name:r.filename,mime:r.mime} : null
+    }
+  }));
+  return Response.json({user:profile.results[0],rooms,selectedRoom});
 }
 
 async function login(req: Request, db: any, d: any, create: boolean) {
@@ -103,12 +114,14 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
     const {results} = await db.prepare(`SELECT r.id,
       COALESCE((SELECT MAX(id) FROM messages WHERE rid=r.id),0) lastId,
       r.owner || ':' || CASE WHEN r.owner=s.uid THEN r.invite ELSE '' END || ':' ||
-      (SELECT GROUP_CONCAT(uid,',') FROM (SELECT uid FROM members WHERE rid=r.id ORDER BY uid)) rev
+      (SELECT GROUP_CONCAT(entry,',') FROM (
+        SELECT m.uid || '.' || COALESCE(v.avatar,'-') entry FROM members m
+        LEFT JOIN user_avatars v ON v.uid=m.uid WHERE m.rid=r.id ORDER BY m.uid)) rev
       FROM members s JOIN rooms r ON r.id=s.rid WHERE s.uid=? ORDER BY s.rowid`).bind(uid).all();
     return Response.json({rooms:results});
   }
   const match = /^\/api\/rooms\/(\d+)\/(remove|leave|rotate)$/.exec(path);
-  if(req.method!=="POST" || (!match && !["/api/login","/api/register","/api/logout","/api/rooms","/api/join"].includes(path))) return null;
+  if(req.method!=="POST" || (!match && !["/api/login","/api/register","/api/logout","/api/rooms","/api/join","/api/avatar"].includes(path))) return null;
   const origin = req.headers.get("Origin");
   if(origin && origin!==new URL(req.url).origin) fail("请求来源不匹配",403);
   if(!req.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) fail("请使用 JSON 请求");
@@ -117,6 +130,14 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
   if(!d || typeof d!=="object" || Array.isArray(d)) fail("请求格式不正确");
   if(path==="/api/login" || path==="/api/register") return login(req,db,d,path==="/api/register");
   const uid = await auth(req,env);
+  if(path==="/api/avatar") {
+    await limit(db,"avatar:"+uid,24);
+    if(!Number.isInteger(d.avatar) || d.avatar<0 || d.avatar>8) fail("请选择有效的头像");
+    await db.prepare(`INSERT INTO user_avatars(uid,avatar) VALUES(?,?)
+      ON CONFLICT(uid) DO UPDATE SET avatar=excluded.avatar WHERE avatar<>excluded.avatar`)
+      .bind(uid,d.avatar).run();
+    return snapshot(db,uid);
+  }
   if(path==="/api/logout") {
     await db.prepare("DELETE FROM sessions WHERE token=?").bind(await token(req)).run();
     return Response.json({ok:true},{headers:{"Set-Cookie":cookie("")}});
