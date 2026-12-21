@@ -1,0 +1,31 @@
+services:
+  chat:
+    build: .
+    restart: unless-stopped
+    environment:
+      MRL_HOST: ${MRL_HOST:?Set MRL_HOST to the public DNS name}
+      MRL_REGISTRATION_CODE: ${MRL_REGISTRATION_CODE:?Set a random team registration code}
+    volumes:
+      - chat_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MRL_HOST: ${MRL_HOST:?Set MRL_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - gateway_config:/config
+    depends_on: [chat]
+volumes:
+  chat_data:
+  certificates:
+  gateway_config:

@@ -1,0 +1,508 @@
+"""MakeRealm Link • single-process, self-hosted chat, Python 3.12+."""
+import argparse
+import asyncio
+import hashlib
+import ipaddress
+import os
+import re
+import secrets
+import sqlite3
+import time
+import unicodedata
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+from aiohttp import web
+
+MIB = 1024 * 1024
+SECURE = web.RequestKey('https', bool)
+TOKEN = web.RequestKey('session', bytes)
+EXPIRY = web.RequestKey('expiry', int)
+SESSION = 14 * 86400
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS users(
+ id INTEGER PRIMARY KEY, username TEXT NOT NULL, canonical TEXT UNIQUE NOT NULL,
+ salt BLOB NOT NULL, digest BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(
+ token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, expires INTEGER);
+CREATE TABLE IF NOT EXISTS rooms(
+ id INTEGER PRIMARY KEY, name TEXT, owner INTEGER REFERENCES users, invite TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS members(
+ rid INTEGER REFERENCES rooms, uid INTEGER REFERENCES users, UNIQUE(rid,uid));
+CREATE INDEX IF NOT EXISTS mine ON members(uid);
+CREATE TABLE IF NOT EXISTS messages(
+ id INTEGER PRIMARY KEY, rid INTEGER REFERENCES rooms, uid INTEGER REFERENCES users,
+ text TEXT NOT NULL, ai INTEGER, nonce TEXT, ts INTEGER, reply INTEGER REFERENCES messages,
+ path TEXT, name TEXT, size INTEGER, mime TEXT, UNIQUE(rid,uid,nonce));
+CREATE INDEX IF NOT EXISTS history ON messages(rid,id);
+"""
+
+
+class Problem(Exception):
+    def __init__(self, message, code=400):
+        self.message, self.code = message, code
+
+
+def number(value):
+    if not re.fullmatch(r'[1-9][0-9]{0,17}', str(value)):
+        raise Problem('编号无效')
+    return int(value)
+
+
+def field(d, key):
+    value = d.get(key, '')
+    if not isinstance(value, str):
+        raise Problem('字段格式不正确')
+    value.encode()
+    return value
+
+
+async def payload(req):
+    if not req.can_read_body:
+        return {}
+    if req.content_type != 'application/json' or (req.content_length or 0) > 65536:
+        raise Problem('需要 JSON 数据，最多 64 KB')
+    buf = bytearray()
+    async for chunk in req.content.iter_chunked(8192):
+        buf.extend(chunk)
+        if len(buf) > 65536:
+            raise Problem('请求过大', 413)
+    import json
+    value = json.loads(buf.decode())
+    if not isinstance(value, dict):
+        raise Problem('需要 JSON 对象')
+    return value
+
+
+def invite():
+    return secrets.token_hex(8).upper()
+
+
+def password_hash(password, salt):
+    return hashlib.scrypt(password=password.encode(), salt=salt, n=32768, r=8, p=3,
+                          maxmem=64*MIB)
+
+
+def user(row):
+    return dict(id=row['uid'], username=row['username'])
+
+
+def message(row):
+    file = None
+    if row['path']:
+        file = dict(name=row['name'], size=row['size'], mime=row['mime'],
+                    url='/api/files/' + str(row['id']))
+    return dict(id=row['id'], roomId=row['rid'], user=user(row), ai=bool(row['ai']),
+                text=row['text'], nonce=row['nonce'], replyId=row['reply'],
+                time=row['ts'], file=file)
+
+
+def file_type(prefix):
+    for marker, mime in [(b'\x89PNG\r\n\x1a\n', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'),
+                         (b'GIF87a', 'image/gif'), (b'GIF89a', 'image/gif'),
+                         (b'\x1aE\xdf\xa3', 'video/webm')]:
+        if prefix.startswith(marker):
+            return mime
+    if prefix[:4] == b'RIFF' and prefix[8:12] == b'WEBP':
+        return 'image/webp'
+    if prefix[4:8] == b'ftyp':
+        return 'video/quicktime' if prefix[8:12] == b'qt  ' else 'video/mp4'
+    return 'application/octet-stream'
+
+
+async def upload(req, path):
+    parts = await req.multipart()
+    fields = {}
+    meta = {}
+    while True:
+        item = await parts.next()
+        if not item:
+            break
+        key = getattr(item, 'name', None)
+        if key == 'file' and not meta:
+            name = unquote(item.filename or '附件').replace('\\', '/').split('/')[-1]
+            name = ''.join(c for c in name if c.isprintable()).strip()[:180] or '附件'
+            size = 0
+            prefix = b''
+            with path.open('xb') as out:
+                while chunk := await item.read_chunk(128*1024):
+                    size += len(chunk)
+                    if size > 100*MIB:
+                        raise Problem('附件不能超过 100 MB', 413)
+                    if len(prefix) < 32:
+                        prefix += chunk[:32]
+                    await asyncio.to_thread(out.write, chunk)
+            if size == 0:
+                raise Problem('不能发送空文件')
+            meta = dict(name=name, size=size, mime=file_type(prefix), path=path.name)
+        elif key in ('nonce', 'text', 'replyId', 'ai') and key not in fields:
+            data = bytearray()
+            while chunk := await item.read_chunk(8192):
+                data.extend(chunk)
+                if len(data) > 32768:
+                    raise Problem('字段过长', 413)
+            fields[key] = data.decode()
+        else:
+            raise Problem('请每次上传一个附件')
+    return fields, meta
+
+
+def check_origin(req):
+    host = req.host.lower()
+    domain = urlsplit('//' + host).hostname
+    configured = os.getenv('MRL_HOST', '').lower()
+    public = bool(configured and domain == configured)
+    if not public and domain != 'localhost':
+        try:
+            ipaddress.ip_address(domain)
+        except ValueError:
+            raise Problem('不允许的主机名', 403)
+    scheme = 'https' if public or req.secure else 'http'
+    origin = req.headers.get('Origin')
+    if origin is not None and origin.lower() != scheme + '://' + host:
+        raise Problem('请求来源不匹配', 403)
+    private = req.path.startswith('/api/') or req.path == '/ws'
+    if private and req.headers.get('Sec-Fetch-Site', '') in ('cross-site', 'same-site'):
+        raise Problem('请从本站打开', 403)
+    req[SECURE] = scheme == 'https'
+
+
+@web.middleware
+async def guard(req, handler):
+    try:
+        check_origin(req)
+        if req.headers.get('Content-Encoding', 'identity') != 'identity':
+            raise Problem('不支持压缩上传')
+        result = await handler(req)
+    except Problem as e:
+        result = web.json_response({'error': e.message}, status=e.code)
+    except (ValueError, TypeError, AssertionError, RecursionError):
+        result = web.json_response({'error': '请求格式不正确'}, status=400)
+    except web.HTTPException as exc:
+        if exc.status < 400:
+            raise
+        result = web.json_response({'error': '请求无法处理'}, status=exc.status)
+    result.headers.update({'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+                           'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+                           'Cross-Origin-Resource-Policy': 'same-origin'})
+    result.headers.setdefault('Content-Security-Policy',
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+        "media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    return result
+
+
+SELECT = 'SELECT m.*,u.username FROM messages m JOIN users u ON u.id=m.uid '
+
+
+class Chat:
+    def __init__(self, data, webroot):
+        self.files = data / 'files'
+        self.files.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root = webroot
+        self.database = data / 'link.sqlite3'
+        self.max_bytes = int(os.getenv('MRL_STORAGE_GIB', '10'))*1024*MIB
+        self.clients = {}
+        self.counter = {}
+        self.cpu = asyncio.Semaphore(2)
+        self.slots = asyncio.Semaphore(6)
+
+    async def startup(self, app):
+        self.db = sqlite3.connect(self.database)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.sql = self.db.execute
+
+    async def shutdown(self, app):
+        await asyncio.gather(*(s.close(code=1001) for s in list(self.clients)))
+
+    async def cleanup(self, app):
+        self.db.close()
+
+    def limit(self, key, n):
+        minute = int(time.time() // 60)
+        if minute != self.counter.get('minute'):
+            self.counter = {'minute': minute}
+        count = self.counter[key] = self.counter.get(key, 0) + 1
+        if count > n:
+            raise Problem('操作太频繁，请稍后重试', 429)
+
+    def auth(self, req):
+        raw = req.cookies.get('mrl_sid', '')
+        token = hashlib.sha256(raw.encode()).digest()
+        row = self.sql('SELECT * FROM sessions WHERE token=? AND expires>?',
+                       (token, time.time())).fetchone()
+        if not row:
+            raise Problem('请先登录', 401)
+        req[TOKEN] = token
+        req[EXPIRY] = row['expires']
+        return row['uid']
+
+    def room(self, req, uid):
+        rid = number(req.match_info['rid'])
+        row = self.sql('SELECT r.* FROM rooms r JOIN members m ON m.rid=r.id '
+                       'WHERE r.id=? AND m.uid=?', (rid, uid)).fetchone()
+        if not row:
+            raise Problem('你不在这个群聊中', 403)
+        return row
+
+    def members(self, rid):
+        return [user(r) for r in self.sql(
+            'SELECT uid,username FROM members JOIN users ON users.id=uid WHERE rid=? ORDER BY members.rowid',
+            (rid,))]
+
+    def snapshot(self, uid, selected=None):
+        profile = user(self.sql('SELECT id uid,username FROM users WHERE id=?', (uid,)).fetchone())
+        rooms = []
+        for row in self.sql('SELECT r.* FROM rooms r JOIN members m ON m.rid=r.id '
+                            'WHERE m.uid=? ORDER BY m.rowid', (uid,)):
+            item = dict(row)
+            if uid != item['owner']:
+                item.pop('invite')
+            item['members'] = self.members(item['id'])
+            rooms.append(item)
+        return web.json_response(dict(user=profile, rooms=rooms, selectedRoom=selected))
+
+    async def login(self, req):
+        self.limit(('login', req.remote), 40)
+        d = await payload(req)
+        name = unicodedata.normalize('NFKC', field(d, 'username').strip())
+        password = field(d, 'password')
+        if not re.fullmatch(r'[\w.-]{2,30}', name) or not 8 <= len(password) <= 128:
+            raise Problem('用户名为 2–30 个字母、汉字、数字或 _.-，密码为 8–128 位')
+        canonical = name.casefold()
+        new = req.path.endswith('/register')
+        code = os.getenv('MRL_REGISTRATION_CODE')
+        if new and code and not secrets.compare_digest(
+                code.encode(), field(d, 'registrationCode').encode()):
+            raise Problem('请向服务管理员索取正确的注册码', 403)
+        row = self.sql('SELECT * FROM users WHERE canonical=?', (canonical,)).fetchone()
+        salt = secrets.token_bytes(16) if new or not row else row['salt']
+        async with self.cpu:
+            digest = await asyncio.to_thread(password_hash, password, salt)
+        with self.db:
+            if new:
+                try:
+                    uid = self.sql('INSERT INTO users VALUES(NULL,?,?,?,?)',
+                                   (name, canonical, salt, digest)).lastrowid
+                except sqlite3.IntegrityError:
+                    raise Problem('用户名已被使用', 409)
+            else:
+                if not row or not secrets.compare_digest(row['digest'], digest):
+                    raise Problem('用户名或密码错误', 401)
+                uid = row['id']
+            key = secrets.token_urlsafe(36)
+            self.sql('DELETE FROM sessions WHERE expires<=?', (time.time(),))
+            self.sql('INSERT INTO sessions VALUES(?,?,?)',
+                     (hashlib.sha256(key.encode()).digest(), uid, int(time.time()) + SESSION))
+        response = self.snapshot(uid)
+        response.set_cookie('mrl_sid', key, max_age=SESSION, httponly=True, secure=req[SECURE],
+                            samesite='Strict', path='/')
+        return response
+
+    async def logout(self, req):
+        self.auth(req)
+        with self.db:
+            self.sql('DELETE FROM sessions WHERE token=?', (req[TOKEN],))
+        await asyncio.gather(*(s.close() for s, c in list(self.clients.items()) if c[1] == req[TOKEN]))
+        result = web.json_response({'ok': True})
+        result.del_cookie('mrl_sid')
+        return result
+
+    async def me(self, req):
+        return self.snapshot(self.auth(req))
+
+    async def change(self, req):
+        d = await payload(req)
+        uid = self.auth(req)
+        op = req.path.split('/')[-1]
+        self.limit(('rooms', uid), 40)
+        notify = {uid}
+        with self.db:
+            if op in ('rooms', 'join'):
+                if self.sql('SELECT count(*) FROM members WHERE uid=?', (uid,)).fetchone()[0] >= 64:
+                    raise Problem('最多加入 64 个群聊')
+                if op == 'rooms':
+                    name = field(d, 'name').strip()
+                    if not name.isprintable() or not 1 <= len(name) <= 64:
+                        raise Problem('群名请使用 1–64 个字符')
+                    rid = self.sql('INSERT INTO rooms VALUES(NULL,?,?,?)', (name, uid, invite())).lastrowid
+                else:
+                    code = field(d, 'invite').strip().upper()
+                    row = self.sql('SELECT id FROM rooms WHERE invite=?', (code,)).fetchone()
+                    if not row:
+                        raise Problem('邀请码无效或已更新', 404)
+                    rid = row['id']
+                    if len(self.members(rid)) >= 128:
+                        raise Problem('群聊已满')
+                self.sql('INSERT OR IGNORE INTO members VALUES(?,?)', (rid, uid))
+            else:
+                room = self.room(req, uid)
+                rid = room['id']
+                if op != 'leave' and uid != room['owner']:
+                    raise Problem('只有群主可以管理', 403)
+                if op in ('remove', 'leave'):
+                    target = uid if op == 'leave' else number(d.get('userId'))
+                    members = [p['id'] for p in self.members(rid)]
+                    if target not in members or (op == 'remove' and uid == target):
+                        raise Problem('请选择其他群成员')
+                    if target == room['owner']:
+                        members.remove(uid)
+                        if not members:
+                            raise Problem('请至少保留一名群成员')
+                        self.sql('UPDATE rooms SET owner=? WHERE id=?', (members[0], rid))
+                    self.sql('DELETE FROM members WHERE rid=? AND uid=?', (rid, target))
+                    notify.add(target)
+                self.sql('UPDATE rooms SET invite=? WHERE id=?', (invite(), rid))
+        self.broadcast(rid, {'type': 'rooms'}, notify)
+        return self.snapshot(uid, rid if op in ('rooms','join') else None)
+
+    async def history(self, req):
+        rid = self.room(req, self.auth(req))['id']
+        after = 'after' in req.query
+        cursor = req.query.get('after' if after else 'before')
+        pivot = (0 if after else 2**63-1) if cursor in (None, '0') else number(cursor)
+        order = '> ? ORDER BY m.id ASC' if after else '< ? ORDER BY m.id DESC'
+        rows = self.sql(SELECT+'WHERE m.rid=? AND m.id '+order+' LIMIT 81', (rid, pivot)).fetchall()
+        page = rows[:80] if after else rows[:80][::-1]
+        return web.json_response(dict(messages=[message(row) for row in page], more=len(rows)>80))
+
+    async def send(self, req):
+        uid = self.auth(req)
+        rid = self.room(req, uid)['id']
+        self.limit(('send', uid), 120)
+        path = self.files / secrets.token_hex(24)
+        stored = False
+        try:
+            if req.content_type == 'multipart/form-data':
+                if self.slots.locked():
+                    raise Problem('上传繁忙，请稍后再试', 429)
+                async with self.slots, asyncio.timeout(300):
+                    d, meta = await upload(req, path)
+            else:
+                d, meta = await payload(req), {}
+            self.room(req, self.auth(req))
+            text = field(d, 'text').strip()
+            nonce = field(d, 'nonce') or secrets.token_hex(16)
+            if not re.fullmatch(r'[\w.-]{1,100}', nonce):
+                raise Problem('消息编号无效')
+            if (not text and not meta) or len(text) > 8000:
+                raise Problem('请输入消息或选择附件，文字最多 8000 字')
+            reply = number(d['replyId']) if d.get('replyId') else None
+            if reply and not self.sql('SELECT 1 FROM messages WHERE rid=? AND id=?', (rid, reply)).fetchone():
+                raise Problem('引用消息不存在')
+            ai = d.get('ai') in (True, 'true', '1')
+            previous = self.sql(SELECT+'WHERE rid=? AND uid=? AND nonce=?', (rid, uid, nonce)).fetchone()
+            if previous:
+                if (previous['text'], previous['ai'], previous['reply'], previous['size'], previous['name']) != (
+                        text, ai, reply, meta.get('size'), meta.get('name')):
+                    raise Problem('消息编号冲突', 409)
+                return web.json_response(message(previous))
+            if meta:
+                total = self.sql('SELECT coalesce(sum(size),0) FROM messages').fetchone()[0]
+                if total + meta['size'] > self.max_bytes:
+                    raise Problem('服务器附件空间已满，请联系管理员', 413)
+                used = self.sql('SELECT coalesce(sum(size),0) FROM messages WHERE uid=?', (uid,)).fetchone()[0]
+                if used + meta['size'] > 2048*MIB:
+                    raise Problem('已达到账号 2 GB 存储上限', 413)
+            with self.db:
+                mid = self.sql('INSERT INTO messages VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?)',
+                               (rid, uid, text, ai, nonce, int(time.time()*1000), reply,
+                                meta.get('path'), meta.get('name'), meta.get('size'), meta.get('mime'))).lastrowid
+            stored = True
+            body = message(self.sql(SELECT+'WHERE m.id=?', (mid,)).fetchone())
+            self.broadcast(rid, {'type': 'message', 'message': body})
+            return web.json_response(body)
+        except TimeoutError:
+            raise Problem('上传超时', 408)
+        finally:
+            if not stored:
+                path.unlink(missing_ok=True)
+
+    async def download(self, req):
+        uid = self.auth(req)
+        mid = number(req.match_info['mid'])
+        row = self.sql('SELECT m.* FROM messages m JOIN members s ON m.rid=s.rid '
+                       'WHERE m.id=? AND s.uid=? AND m.path IS NOT NULL', (mid, uid)).fetchone()
+        if not row:
+            raise Problem('附件不存在或无权访问', 403)
+        mode = 'attachment' if row['mime']=='application/octet-stream' else 'inline'
+        return web.FileResponse(self.files / row['path'], headers={
+            'Content-Type': row['mime'], 'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Content-Disposition': mode + "; filename*=UTF-8''" + quote(row['name'], safe='')})
+
+    def broadcast(self, rid, event, extra=()):
+        audience = {u['id'] for u in self.members(rid)}.union(extra)
+        for sock, (uid, _, queue) in list(self.clients.items()):
+            if uid in audience and not sock.closed:
+                try:
+                    queue.put_nowait((rid, event))
+                except asyncio.QueueFull:
+                    asyncio.create_task(sock.close(code=1013))
+
+    async def socket(self, req):
+        uid = self.auth(req)
+        sock = web.WebSocketResponse(heartbeat=25, max_msg_size=1024, compress=False)
+        await sock.prepare(req)
+        queue = asyncio.Queue(maxsize=64)
+        self.clients[sock] = (uid, req[TOKEN], queue)
+
+        async def push():
+            try:
+                async with asyncio.timeout(max(0, req[EXPIRY] - time.time())):
+                    while True:
+                        rid, event = await queue.get()
+                        if event['type'] == 'message' and not self.sql(
+                            'SELECT 1 FROM members WHERE rid=? AND uid=?', (rid, uid)).fetchone():
+                            continue
+                        await sock.send_json(event)
+            except (TimeoutError, ConnectionError):
+                pass
+            finally:
+                await sock.close()
+
+        task = asyncio.create_task(push())
+        try:
+            async for _ in sock:
+                break
+        finally:
+            self.clients.pop(sock, None)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return sock
+
+    async def static(self, req):
+        name = req.match_info.get('asset', 'index.html')
+        if not re.fullmatch(r'[a-zA-Z0-9_-]+\.(?:html|css|js|ico|png|svg|woff2)', name):
+            raise web.HTTPNotFound()
+        return web.FileResponse(self.root / name)
+
+
+def create_app(data=None, webroot=None):
+    chat = Chat(Path(data or 'data'), Path(webroot or Path(__file__).with_name('web')))
+    app = web.Application(middlewares=[guard], client_max_size=101*MIB,
+                          handler_args={'auto_decompress': False})
+    app.on_startup.append(chat.startup)
+    app.on_shutdown.append(chat.shutdown)
+    app.on_cleanup.append(chat.cleanup)
+    app.add_routes([
+        web.get('/', chat.static), web.get('/ws', chat.socket),
+        web.get('/api/me', chat.me), web.post('/api/register', chat.login),
+        web.post('/api/login', chat.login), web.post('/api/logout', chat.logout),
+        web.post('/api/rooms', chat.change), web.post('/api/join', chat.change),
+        web.post('/api/rooms/{rid}/{op:rotate|remove|leave}', chat.change),
+        web.get('/api/rooms/{rid}/messages', chat.history),
+        web.post('/api/rooms/{rid}/messages', chat.send),
+        web.get('/api/files/{mid}', chat.download), web.get('/{asset}', chat.static),
+    ])
+    return app
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser()
+    cli.add_argument('--host', default='127.0.0.1')
+    cli.add_argument('--port', type=int, default=8765)
+    cli.add_argument('--data', default='data')
+    args = cli.parse_args()
+    web.run_app(create_app(args.data), host=args.host, port=args.port, access_log=None)

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><link rel="icon" href="data:,"><title>MakeRealm Link</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head><body>
+<template id="logo"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ae96ff"/><stop offset="0.55" stop-color="#775afc"/><stop offset="1" stop-color="#4a41ca"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#ink)"/><g transform="rotate(-36 32 32)" stroke="white" stroke-width="5" stroke-linecap="round"><path d="M31 22H22a10 10 0 0 0 0 20h7"/><path d="M35 22h7a10 10 0 0 1 0 20H33"/><path d="M24 32H40"/></g></svg></template>
+<section id="gate">
+<form id="access" hidden>
+<div class="mark"></div><h1>MakeRealm Link</h1>
+<p>让你、朋友和 AI 坐在同一张桌前</p>
+<div class="switch"><button id="login" type="button" aria-pressed="true">登录</button><button id="register" type="button">注册</button></div>
+<label>用户名<input id="user" autocomplete="username" required placeholder="输入用户名"></label>
+<label>密码<input id="pwd" type="password" autocomplete="current-password" required placeholder="输入密码"></label>
+<small id="hint"></small><button class="primary" id="enter">登录</button>
+</form>
+</section>
+<main hidden>
+<aside>
+<header><div class="mark"></div><strong>MakeRealm Link</strong><button id="new" data-i="plus" title="创建或加入群聊"></button></header>
+<div class="field"><span data-i="search"></span><input type="search" id="filter" placeholder="搜索群聊" aria-label="搜索群聊"></div>
+<nav></nav>
+<footer><span id="avatar" class="avatar"></span><div class="grow"><strong id="name"></strong><small id="status" role="status">连接中</small></div><button id="prefs" data-i="gear" title="设置"></button></footer>
+</aside>
+<section id="welcome">
+<div class="hero"><span data-i="chat"></span></div><h2>开启第一场对话</h2><p>创建一个群聊，或使用朋友分享的邀请码。</p>
+<div class="row"><button class="primary" id="create">创建群聊</button><button class="secondary" id="join">输入邀请码</button></div>
+</section>
+<section id="room" hidden>
+<header><button data-i="back" id="back" title="全部群聊"></button><div class="grow"><strong id="title"></strong><small id="meta"></small></div><button data-i="search" id="find" title="搜索已加载的消息"></button><button data-i="members" id="members" title="成员与邀请"></button></header>
+<div hidden class="field" id="lookup"><input type="search" placeholder="搜索已加载的消息" aria-label="搜索已加载的消息"><button data-i="x" title="关闭搜索"></button></div>
+<div id="timeline" role="log" tabindex="0"><button hidden id="older">查看更早的消息</button><div id="list"></div></div>
+<div id="dock">
+<button hidden id="latest">新消息 ↓</button>
+<form id="composer">
+<div id="attachment" hidden></div>
+<div id="attribution" hidden>AI 发言 · 由你确认发送<button type="button" data-i="x" title="取消 AI 标记"></button></div>
+<textarea rows="1" id="draft" placeholder="写一条消息…" aria-label="消息"></textarea>
+<div class="row"><input type="file" id="file" hidden><button type="button" data-i="clip" title="添加图片、视频或文件" id="attach"></button><button type="button" id="ai" title="AI 协作"><span data-i="stars"></span>AI 协作</button><div class="grow"></div><button class="primary" id="send" data-i="arrow" title="发送" disabled></button></div>
+</form></div>
+</section></main>
+<dialog><header><h3></h3><button data-i="x" title="关闭"></button></header><div id="panel"></div></dialog>
+<div id="toast" hidden role="alert"></div>
+</body></html>
+

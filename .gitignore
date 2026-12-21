@@ -5,3 +5,7 @@ dist/
 *.dpapi
 .env*
 test-extract/
+data/
+*.sqlite*
+.env
+*.log

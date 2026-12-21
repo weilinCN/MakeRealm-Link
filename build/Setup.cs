@@ -1,11 +1,11 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
 class Setup {
  const string Name="MakeRealm Link";
  const string RegKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MakeRealmLink";
@@ -49,13 +49,13 @@ class Setup {
        string helper=Path.Combine(Path.GetTempPath(),"MakeRealmUninstall-"+Guid.NewGuid().ToString("N")+".exe");
        File.Copy(self,helper);Process.Start(helper,"--finish-remove");return 0;
      }
-     if(MessageBox.Show("安装或更新 MakeRealm Link？仅当前用户，无需管理员权限。请先关闭旧版程序。\n\n"+root+"\n\n将在开始菜单添加快捷方式。不会自动连接账号。",Name,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
+     if(MessageBox.Show("安装或更新 MakeRealm Link？仅当前用户，无需管理员权限。请先关闭旧版程序。\n\n"+root+"\n\n将在开始菜单添加快捷方式。将使用独立通信服务，旧版记录不会迁移。",Name,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
      Check();Directory.CreateDirectory(root);
      Write("program",exe);Write("notices",notice);File.Copy(self,uninstall,true);
      dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
      dynamic link=shell.CreateShortcut(menu);link.TargetPath=exe;link.WorkingDirectory=root;link.Arguments="";link.IconLocation=exe+",0";link.Save();
      using(var k=Registry.CurrentUser.CreateSubKey(RegKey)){
-       k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
+       k.SetValue("DisplayVersion","2.0.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
        k.SetValue("UninstallString","\""+uninstall+"\"");k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
      }
      if(MessageBox.Show("已安装。现在打开 MakeRealm Link？",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)Process.Start(exe);
@@ -65,3 +65,4 @@ class Setup {
    }
  }
 }
+

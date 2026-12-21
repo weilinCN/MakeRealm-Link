@@ -1,0 +1,326 @@
+'use strict';
+const $=q=>document.querySelector(q), el=(tag,txt='',cls='')=>{
+  const n=document.createElement(tag);n.textContent=txt;n.className=cls;return n
+}, button=(txt,fn,id='',cls='secondary')=>{
+  const b=el('button',txt,cls);b.type='button';b.onclick=fn;if(id)b.id=id;return b
+}, row=(...nodes)=>{const n=el('div','','row');n.append(...nodes);return n};
+const paths={
+ plus:'M12 5v14M5 12h14',x:'M6 6l12 12M6 18L18 6',back:'M15 5l-7 7 7 7',arrow:'M12 19V5m-6 6 6-6 6 6',
+ search:'M20 20l-4.5-4.5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
+ gear:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ stars:'M10 3q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9M19 2v6m-3-3h6M19 17v4m-2-2h4',
+ members:'M2 20v-2q0-5 7-5t7 5v2M12.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4q6 3 0 6m2 4q4 1 4 6',
+ chat:'M5 17Q2 14 2 11a10 8 0 1 1 10 8q-2 0-3-.5L4 21zM8 11h.2m3.7 0h.2m3.7 0h.2',
+ clip:'M10 13l6-6a2 2 0 0 1 3 3l-9 9a4 4 0 0 1-6-6L14 3a5.6 5.6 0 0 1 8 8l-9 9',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v3q0 2 2 2h12q2 0 2-2v-3',reply:'M10 5l-7 6 7 6v-4q7-1 11 6-1-11-11-10z'
+};
+function icon(node,name){
+ node.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+ if(node.title)node.setAttribute('aria-label',node.title)
+}
+document.querySelectorAll('[data-i]').forEach(n=>icon(n,n.dataset.i));
+document.querySelectorAll('.mark').forEach(n=>n.append($('#logo').content.cloneNode(true)));
+const dlg=$('dialog'),panel=$('#panel'),draft=$('#draft'),timeline=$('#timeline'),list=$('#list'),local=['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+const warning=local?'仅限本机 · 跨设备请连接同一台公网服务器':location.host;
+const desktop=()=>window.pywebview?.api;
+let me,rooms=[],active,ws,timer,retry=800,joining=location.hash.startsWith('#join=')?location.hash.slice(6):'',register=false;
+let messages=[],more=false,epoch=0,states=new Map(),unread=new Map(),previews=new Map(),search=$('#lookup input');
+const state=()=>{if(!states.has(active.id))states.set(active.id,{text:''});return states.get(active.id)};
+function toast(msg){
+ const t=$('#toast');(dlg.open?dlg:document.body).append(t);
+ t.textContent=msg instanceof Error?msg.message:msg;t.hidden=false;clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,4300)
+}
+function modal(title,...nodes){
+ $('dialog h3').textContent=title;panel.replaceChildren(...nodes);
+ if(!dlg.open)dlg.showModal()
+}
+dlg.onclick=e=>{if(e.target===dlg){let r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()}};
+$('dialog header button').onclick=()=>dlg.close();
+dlg.onclose=()=>{panel.replaceChildren();document.body.append($('#toast'))};
+function field(label,id,placeholder='',val=''){
+ const l=el('label',label),i=el('input');i.placeholder=placeholder;i.value=val;i.id=id;l.append(i);return l
+}
+function guarded(b,fn){return async()=>{if(b.disabled)return;b.disabled=true;try{await fn()}catch(e){toast(e)}finally{b.disabled=false}}}
+function action(txt,fn,id,cls='primary'){const b=button(txt,null,id,cls);b.onclick=guarded(b,fn);return b}
+async function api(path,body){
+ let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store'}:{method:'POST',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}})}
+ catch{throw Error('无法连接服务器，请检查网络')}
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok){if(r.status===401&&me)reset();throw Error(data.error||'请求失败 '+r.status)}
+ return data
+}
+function reset(){
+ auth(false);$('#registrationCode').value='';
+ me=active=null;epoch++;ws?.close();ws=null;dlg.close();rooms=[];messages=[];states.clear();unread.clear();previews.clear();
+ list.replaceChildren();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
+ $('#gate').hidden=$('#access').hidden=false;$('main').hidden=true;$('#room').hidden=true;$('#welcome').hidden=false;$('#pwd').value=''
+}
+function auth(flag){
+ registration.hidden=!flag;register=flag;$('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
+ $('#enter').textContent=flag?'创建账号':'登录';$('#pwd').autocomplete=flag?'new-password':'current-password';
+ $('#hint').textContent=flag?'用户名 2–30 位，可用中文、字母、数字、下划线、短横线及点。密码 8–128 位。':''
+}
+$('#login').onclick=()=>auth(false);$('#register').onclick=()=>auth(true);
+$('#access').append(button(warning,()=>desktop()?.switch_server(),'server',''));
+function native(){if(desktop()?.switch_server)$('#server').textContent=warning+' · 切换服务'}
+window.addEventListener('pywebviewready',native);native();
+$('#access').onsubmit=e=>{
+ e.preventDefault();
+ const form={username:$('#user').value.trim(),password:$('#pwd').value};
+ if(register)form.registrationCode=$('#registrationCode').value.trim();
+ guarded($('#enter'),async()=>start(await api(register?'register':'login',form)))()
+};
+function start(data){
+ me=data.user;$('#pwd').value='';$('#registrationCode').value='';$('#gate').hidden=true;$('main').hidden=false;
+ $('#name').textContent=me.username;avatar(me,$('#avatar'));update(data);connect();
+ if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches)openRoom(rooms[0])
+}
+function update(data){
+ if(!me)return;if(me.id!==data.user.id){location.reload();return}
+ rooms=data.rooms;
+ if(active){active=rooms.find(r=>r.id===active.id);if(!active){dlg.close();back()}else meta()}
+ for(const id of states.keys())if(!rooms.some(r=>r.id===id)){states.delete(id);previews.delete(id);unread.delete(id)}
+ nav()
+}
+function connection(ok){
+ $('#status').textContent=ok?'实时在线':'正在重连…';$('#status').classList.toggle('ok',ok);if(active)meta()
+}
+function connect(){
+ if(!me)return;
+ const socket=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+ socket.onopen=async()=>{
+  if(socket!==ws)return;connection(true);retry=800;
+  try{const data=await api('me');if(ws!==socket)return;update(data);if(active)await historyPage(messages.length?'after':'')}
+  catch(e){toast(e)}
+ };
+ socket.onmessage=async e=>{
+  if(socket!==ws)return;
+  const d=JSON.parse(e.data);
+  if(d.type==='rooms'){try{update(await api('me'))}catch(e){toast(e)}}
+  if(d.type==='message')receive(d.message)
+ };
+ socket.onclose=()=>{
+  if(socket!==ws)return;
+  connection(false);
+  setTimeout(async()=>{
+   if(ws!==socket)return;
+   try{await api('me')}catch(e){if(!me)return}
+   if(ws===socket)connect()
+  },retry);
+  retry=Math.min(retry*2,16000)
+ }
+}
+function avatar(user,n=el('span','','avatar')){
+ n.textContent=Array.from(user.username||user.name)[0];n.style.background='linear-gradient(145deg,'+['#9186fc,#6149d6','#66bade,#277cbe','#fcad83,#db665a','#53c8bc,#138b80','#e899c1,#b05098'][user.id%5]+')';return n
+}
+function nav(){
+ const n=$('nav');n.replaceChildren();const filter=$('#filter').value.toLowerCase();
+ for(const r of rooms.filter(r=>r.name.toLowerCase().includes(filter))){
+  const b=button('',()=>openRoom(r),'',active?.id===r.id?'active':''),c=el('div','','grow');
+  c.append(el('strong',r.name),el('small',previews.get(r.id)||r.members.length+' 位成员'));b.append(avatar(r),c);
+  if(unread.get(r.id))b.append(el('span',unread.get(r.id),'badge'));n.append(b)
+ }
+ if(!n.childElementCount)n.append(el('p',filter?'没有匹配的群聊':'还没有群聊'),row(button('创建群聊',()=>group(false)),button('加入群聊',()=>group(true))))
+}
+$('#filter').oninput=nav;
+$('#new').onclick=()=>modal('新对话',button('创建群聊',()=>group(false),'make','primary'),button('输入邀请码',()=>group(true),'usecode'));
+$('#create').onclick=()=>group(false);$('#join').onclick=()=>group(true);
+function group(join){
+ const f=field(join?'邀请码':'群聊名称',join?'invite':'roomname',join?'粘贴邀请码或邀请链接':'例如，创意工作室',join?joining:'');
+ const i=f.querySelector('input');const b=action(join?'确认加入':'创建',async()=>{
+  const name=i.value.trim(),invite=name.split('#join=').pop();
+  if(!name)return i.focus();
+  if(join&&name.includes('://')&&!name.startsWith(location.origin+'/#join='))throw Error('请先打开邀请链接对应的团队服务，再加入群聊。');
+  const prior=rooms;const data=await api(join?'join':'rooms',join?{invite}:{name});
+  let r=data.rooms.find(r=>r.id===data.selectedRoom)||data.rooms.find(r=>!prior.some(old=>old.id===r.id))||data.rooms.find(r=>r.invite===invite);
+  if(!join&&!r)r=data.rooms.filter(r=>r.name===name&&r.owner===me.id).at(-1);
+  update(data);dlg.close();joining='';if(location.hash)history.replaceState(null,'','/');
+  if(r)openRoom(r);else toast('已加入，请从群聊列表打开')
+ },'confirm');
+ modal(join?'加入群聊':'创建群聊',f,el('p',warning),b);i.focus();i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)b.click()}
+}
+$('#prefs').onclick=()=>{
+ const controls=[el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ if(desktop()?.pin)controls.push(action('切换窗口置顶',async()=>toast(await desktop().pin()?'已置顶':'已取消置顶'),'pin','secondary'));
+ if(desktop()?.switch_server)controls.push(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
+ controls.push(action('退出登录',async()=>{await api('logout',{});reset()},'logout','danger'));
+ modal(me.username,...controls)
+};
+function confirmAction(title,detail,fn){
+ modal(title,el('p',detail),row(button('取消',()=>dlg.close()),action('确认',fn,'confirm','danger')))
+}
+async function copy(text){
+ try{await navigator.clipboard.writeText(text)}catch{const input=el('textarea');panel.append(input);input.value=text;input.select();const ok=document.execCommand('copy');input.remove();if(!ok)return toast('请手动选择复制')}
+ toast('已复制')
+}
+$('#members').onclick=()=>{
+ const r=active,owner=r.owner===me.id,items=[];
+ const change=async(op,id)=>{const data=await api('rooms/'+r.id+'/'+op,{userId:id});update(data);dlg.close()};
+ if(owner){
+  const code=field('邀请码','code','',r.invite);code.lastChild.readOnly=true;
+  items.push(code,el('p',local?warning:'持码者可加入并查看历史消息，请私下分享。'),row(button('复制邀请码',()=>copy(r.invite)),button('复制邀请链接',()=>copy(location.origin+'/#join='+r.invite))),
+  button('重置邀请码',()=>confirmAction('重置邀请码','旧邀请码和链接将立即失效。',()=>change('rotate'))))
+ }
+ for(const u of r.members){
+  const a=row(avatar(u),el('strong',u.username,'grow'));
+  if(u.id===r.owner)a.append(el('small','群主'));else if(owner)a.append(button('移除',()=>confirmAction('移除成员',u.username,()=>change('remove',u.id)),'','danger'));
+  items.push(a)
+ }
+ if(!owner||r.members.length>1)items.push(button('退出群聊',()=>confirmAction('退出群聊',owner?'群主将转交给最早加入的其他成员。':'再次加入需要邀请码。',()=>change('leave')),'','danger'));
+ modal('群成员 · '+r.members.length,...items)
+};
+
+function back(){
+ active=null;epoch++;$('#room').hidden=true;$('#welcome').hidden=false;list.replaceChildren();messages=[];nav()
+}
+$('#back').onclick=back;
+function meta(){
+ $('#title').textContent=active.name;
+ $('#meta').textContent=active.members.length+' 位成员 · '+(ws?.readyState===1?'实时在线':'正在连接…')
+}
+function openRoom(r){
+ active=r;epoch++;messages=[];more=false;unread.delete(r.id);
+ $('#room').hidden=false;$('#welcome').hidden=true;$('#lookup').hidden=true;search.value='';
+ $('#latest').hidden=true;$('#older').hidden=true;list.replaceChildren(el('p','加载中…'));
+ meta();nav();editor();historyPage().catch(e=>toast(e))
+}
+function bottom(){timeline.scrollTop=timeline.scrollHeight;$('#latest').hidden=true}
+function near(){return timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<85}
+timeline.onscroll=()=>{if(near())$('#latest').hidden=true};
+$('#latest').onclick=bottom;
+async function historyPage(dir=''){
+ const key=epoch,room=active.id;
+ let pivot=dir==='before'?messages[0]?.id:messages.at(-1)?.id;
+ do{
+  const data=await api('rooms/'+room+'/messages'+(dir?'?'+dir+'='+pivot:''));
+  if(key!==epoch)return;
+  const h=timeline.scrollHeight,scroll=near();
+  if(dir!=='after')more=data.more;
+  const map=new Map(messages.map(m=>[m.id,m]));data.messages.forEach(m=>map.set(m.id,m));
+  messages=Array.from(map.values()).sort((a,b)=>a.id-b.id);
+  if(dir!=='after'||data.messages.length)render();
+  if(dir==='before')timeline.scrollTop+=timeline.scrollHeight-h;else if(!dir||scroll)bottom();
+  if(dir!=='after'||!data.more||!data.messages.length)return;
+  pivot=data.messages.at(-1).id
+ }while(true)
+}
+$('#older').onclick=guarded($('#older'),()=>historyPage('before'));
+const summary=m=>m.user.username+' · '+(m.text||m.file?.name||'').slice(0,80);
+function receive(m){
+ if(!me||!rooms.some(r=>r.id===m.roomId))return;
+ previews.set(m.roomId,summary(m));
+ if(active?.id!==m.roomId){if(m.user.id!==me.id)unread.set(m.roomId,1+(unread.get(m.roomId)||0));nav();return}
+ nav();if(messages.some(x=>x.id===m.id))return;
+ const scroll=near()||m.user.id===me.id,prev=messages.at(-1);messages.push(m);
+ if(!prev||prev.id>m.id||search.value){messages.sort((a,b)=>a.id-b.id);render()}else appendMessage(m,prev);
+ if(scroll)bottom();else $('#latest').hidden=false
+}
+function render(){
+ $('#older').hidden=!more;list.replaceChildren();
+ const term=search.value.toLowerCase();
+ const shown=messages.filter(m=>!term||[m.text,m.user.username,m.file?.name].join(' ').toLowerCase().includes(term));
+ if(!shown.length)list.append(el('p',term?'已加载的消息中没有匹配结果':'还没有消息，发一句问候吧'));
+ shown.forEach((m,i)=>appendMessage(m,shown[i-1]))
+}
+$('#find').onclick=()=>{$('#lookup').hidden=!$('#lookup').hidden;if($('#lookup').hidden){search.value='';render();bottom()}else search.focus()};
+$('#lookup button').onclick=()=>$('#find').click();search.oninput=render;
+function size(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'}
+function appendMessage(m,prev){
+ const date=new Date(m.time),day=date.toLocaleDateString();
+ if(!prev||new Date(prev.time).toLocaleDateString()!==day)list.append(el('div',day===new Date().toLocaleDateString()?'今天':day,'date'));
+ const mine=m.user.id===me.id,item=el('article','','item'+(mine?' mine':'')+(m.ai?' ai':'')),body=el('div'),bubble=el('div','','bubble');
+ body.append(el('small',(m.ai?'✦ AI · ':'')+m.user.username+'   '+date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})),bubble);
+ if(m.replyId){const ref=messages.find(x=>x.id===m.replyId);bubble.append(el('div',ref?summary(ref):'回复早前消息','quote'))}
+ if(m.file){
+  const f=m.file;
+  if(f.mime.startsWith('image/')){
+   const img=el('img');img.alt=f.name;img.onload=()=>{if(timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight-img.offsetHeight<75)bottom()};img.src=f.url;img.loading='lazy';img.onclick=()=>modal(f.name,img.cloneNode());bubble.append(img)
+  }else if(f.mime.startsWith('video/')){
+   const v=el('video');v.controls=true;v.preload='metadata';v.playsInline=true;v.src=f.url;bubble.append(v)
+  }
+  const a=el('a');icon(a,'download');a.append(el('span',f.name),el('b',size(f.size)));a.href=f.url;a.download=f.name;bubble.append(a)
+ }
+ bubble.append(el('span',m.text));const reply=button('',()=>{state().reply=m;state().nonce=null;editor();draft.focus()},'','reply');
+ reply.title='回复';icon(reply,'reply');item.append(avatar(m.user),body,reply);list.append(item)
+}
+const replyBar=row();replyBar.id='replying';$('#composer').prepend(replyBar);
+function editor(){
+ const s=state();draft.value=s.text;draft.disabled=!!s.busy;
+ for(const [bar,label,key] of [[replyBar,s.reply&&summary(s.reply),'reply'],[$('#attachment'),s.file&&s.file.name+' · '+size(s.file.size),'file']]){
+  bar.hidden=!label;bar.replaceChildren();
+  if(label){const x=button('',()=>{delete s[key];s.nonce=null;editor()},'','');x.title='移除';icon(x,'x');bar.append(el('strong',label),x)}
+ }
+ $('#attribution').hidden=!s.ai;$('#ai').disabled=$('#attach').disabled=!!s.busy;
+ $('#composer').querySelectorAll('button:not(#send)').forEach(b=>b.disabled=!!s.busy);
+ resize()
+}
+function resize(){
+ draft.style.height='0';draft.style.height=draft.scrollHeight+'px';
+ $('#send').disabled=!!state().busy||(!draft.value.trim()&&!state().file)
+}
+$('#attribution button').onclick=()=>{state().ai=false;state().nonce=null;editor()};
+draft.oninput=()=>{state().text=draft.value;state().nonce=null;resize()};
+draft.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();$('#send').click()}};
+$('#attach').onclick=()=>$('#file').click();
+function attach(f){
+ if(!f||!active||state().busy)return;
+ if(!f.size||f.size>104857600)return toast('请选择非空且不超过 100 MB 的文件');
+ state().file=f;state().nonce=null;editor()
+}
+$('#file').onchange=e=>{attach(e.target.files[0]);e.target.value=''};
+draft.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();attach(e.clipboardData.files[0])}};
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();if(!dlg.open)attach(e.dataTransfer.files[0])};
+function upload(path,data,s){
+ return new Promise((resolve,reject)=>{
+  const fd=new FormData();for(const [k,v] of Object.entries(data))fd.append(k,v);fd.append('file',s.file);
+  const x=new XMLHttpRequest();x.open('POST','/api/'+path);x.responseType='json';
+  x.upload.onprogress=e=>{if(active&&state()===s&&e.lengthComputable)$('#attachment strong').textContent='上传中 '+Math.round(100*e.loaded/e.total)+'%'};
+  x.onload=()=>x.status>=200&&x.status<300?resolve(x.response):reject(Error(x.response?.error||'上传失败'));
+  x.onerror=()=>reject(Error('上传中断，请重试'));x.send(fd)
+ })
+}
+$('#composer').onsubmit=async e=>{
+ e.preventDefault();const s=state(),room=active.id;
+ if(s.busy||(!s.text.trim()&&!s.file))return;
+ s.nonce??=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+ const path='rooms/'+room+'/messages',data={text:s.text.trim(),ai:!!s.ai,nonce:s.nonce};
+ if(s.reply)data.replyId=s.reply.id;
+ s.busy=true;editor();
+ try{
+  const m=await(s.file?upload(path,data,s):api(path,data));
+  if(states.get(room)!==s)return;
+  receive(m);states.delete(room);
+  if(active?.id===room&&search.value){search.value='';render();bottom()}
+ }catch(err){toast(err)}finally{
+  s.busy=false;if(active?.id===room){editor();draft.focus()}
+ }
+};
+$('#ai').onclick=()=>{
+ const key=epoch,desktopAI=desktop()?.ask;
+ const prompt=el('textarea');prompt.id='prompt';prompt.maxLength=8000;prompt.placeholder=desktopAI?'输入给 Codex 的问题…':'粘贴你的 AI 助理提供的回复…';
+ const controls=[el('p',desktopAI?'只把下方内容交给本机 Codex。生成后可编辑，仍需你点击发送。':'网页端可粘贴 AI 回复。桌面端还可调用本机 Codex 起草。'),prompt];
+ if(desktopAI){
+  controls.push(button('填入最近 10 条文字供检查',()=>{prompt.value=(prompt.value+'\n'+messages.slice(-10).map(m=>m.user.username+'：'+m.text).join('\n')).slice(0,8000)}));
+  const generate=action('生成草稿',async()=>{
+   if(!prompt.value.trim())return prompt.focus();
+   generate.textContent='正在起草…';prompt.disabled=true;
+   try{
+    const answer=await desktop().ask(prompt.value);
+    if(!answer||!prompt.isConnected||key!==epoch)return;
+    prompt.value=answer;generate.hidden=true;prompt.focus()
+   }finally{generate.textContent='生成草稿';prompt.disabled=false}
+  },'generate');controls.push(generate)
+ }
+ controls.push(button('作为 AI 发言填入输入框',()=>{
+  if(!prompt.value.trim()||prompt.disabled||key!==epoch)return;
+  const s=state();s.text=[s.text,prompt.value].filter(Boolean).join('\n');s.ai=true;s.nonce=null;dlg.close();editor();draft.focus()
+ },'accept',desktopAI?'secondary':'primary'));modal('AI 协作',...controls);prompt.focus()
+};
+const registration=field('团队注册码（如需要）','registrationCode','由服务管理员提供，非群邀请码');
+registration.lastChild.type='password';registration.lastChild.autocomplete='off';
+registration.hidden=true;$('#hint').before(registration);
+api('me').then(start).catch(()=>reset());
+
+
+
+
