@@ -371,6 +371,13 @@ class Desktop:
         form = window.native
         form.webview.NavigationStarting += self._navigating
         form.webview.NavigationCompleted += self._loaded
+        from System.Windows.Forms import Timer
+        self._reader_timer = Timer()
+        self._reader_timer.Interval = 1100
+        self._reader_timer.Tick += self._read_if_due
+        self._reader_task = None
+        form.FormClosed += self._dispose_reader
+        self._reader_timer.Start()
         if self._instance:
             self._tray = TrayHost(form, self._instance, self._restore_from_tray, self._show_updates, self._show_startup)
         self._frame = window_frame.install(form, self._caption, background=self._tray is not None)
@@ -415,6 +422,22 @@ class Desktop:
         view = window.native.webview
         if view.Source and _chat_page(str(view.Source.AbsoluteUri), self.home):
             return view.CoreWebView2
+
+    def _dispose_reader(self, *_):
+        self._reader_timer.Stop()
+        self._reader_timer.Dispose()
+
+    def _read_if_due(self, *_):
+        # A hidden WebView may throttle JS timers. Wake only the trusted
+        # document's existing reader, never pass conversation data to Python.
+        try:
+            if self._reader_task is not None and not self._reader_task.IsCompleted:
+                return
+            view = self._trusted_view()
+            if view:
+                self._reader_task = view.ExecuteScriptAsync("window.__linkReaderTick?.()")
+        except Exception:
+            self._reader_task = None  # navigation or WebView teardown
 
     def _loaded(self, sender, args):
         view = self._trusted_view()

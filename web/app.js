@@ -359,7 +359,7 @@ async function displayBatch(rows){
 }
 function syncCloud(){
  cloudSession?.stop();
- let previous=new Map(),delay=1300,timeout,busy=false,stopped=false;
+ let previous=new Map(),delay=1300,timeout,busy=false,stopped=false,due=0;
  function stop(){
   stopped=true;clearTimeout(timeout);
   LinkWindow.off('visibilitychange',wake);window.removeEventListener('online',wake)
@@ -380,9 +380,14 @@ function syncCloud(){
   }catch{
    if(stopped)return;
    connection(false);delay=Math.min(30000,Math.max(2300,delay*2))
-  }finally{busy=false;if(!stopped)timeout=setTimeout(tick,delay)}
+  }finally{busy=false;if(!stopped){due=performance.now()+delay;timeout=setTimeout(tick,delay)}}
  }
- cloudSession={stop};
+ // The native timer can wake a delayed WebView timer, never a second consumer.
+ function readIfDue(){
+  if(stopped||busy||!me||!LinkAgents.listening()||performance.now()<due)return;
+  clearTimeout(timeout);tick()
+ }
+ cloudSession={stop,readIfDue};
  LinkWindow.on('visibilitychange',wake);window.addEventListener('online',wake);tick()
 }
 function connect(){

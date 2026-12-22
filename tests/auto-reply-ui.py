@@ -335,7 +335,12 @@ def run(browser):
       try{await api('rooms/'+active.id+'/agents',{op:'rename',id,name:'不可更名'});return false}
       catch(e){return e.status===403}
     }""",agent)
+    # Exercise the bundled desktop heartbeat against the same active session.
+    shell=(Path(__file__).resolve().parents[1]/'desktop'/'shell.js').read_text(encoding='utf8')
+    p.evaluate(shell)
+    p.evaluate('()=>{for(let i=0;i<10;i++)window.__linkReaderTick()}')
     center(p)
+    expect(p.locator('[data-pair-agent="'+str(agent)+'"]')).to_contain_text('本机自动读取中')
     editor='#pairPersona-'+str(agent)
     p.click(editor)
     p.fill('#personaName','映川·剪辑')

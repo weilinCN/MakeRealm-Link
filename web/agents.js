@@ -74,6 +74,8 @@ window.LinkAgents=(()=>{
  function pairCaption(caption,v){
   const state=v.restoring||v.lost?'正在重连':!v.accepted?'等待确认规范 v'+LinkProtocol.version:LinkReply.health(v);
   caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期':'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟')+' · '+state;
+  if(v.accepted&&LinkReply.automatic(v.replyMode)&&window.__linkReaderTick&&cloudSession?.readIfDue)
+   caption.prepend('本机自动读取中 · ');
   if(v.notice&&v.notice!==state)caption.append(' · '+v.notice)
  }
  function personaEditor(a){

@@ -5,6 +5,10 @@
  'use strict';
  if(window.top!==window || window.__linkFrameReady)return;
  window.__linkFrameReady=true;
+ window.__linkReaderTick=()=>{
+  if(typeof cloudSession==='undefined'||!cloudSession?.readIfDue)return;
+  cloudSession.readIfDue()
+ };
  const root=document.documentElement,gate=document.getElementById('gate');
  const pane=document.querySelector('main'),badge=document.querySelector('#floatExpand .fl-count');
  const skin=document.createElement('style');

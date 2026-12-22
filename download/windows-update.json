@@ -1,1 +1,1 @@
-{"product":"MakeRealmLink","platform":"windows-x64","version":"2.15.1","size":19358208,"sha256":"10f8d102b93dde60d21e1864f381f62fb29b38538479a05b21adcdebadbe714e","notes":["新增开机自启动，默认关闭。","可选后台运行、显示浮窗或打开主窗口。","点版本号或右击托盘进入启动设置，AI 自动通信保持原有设置。"]}
+{"product":"MakeRealmLink","platform":"windows-x64","version":"2.15.2","size":19363328,"sha256":"47574ff420d02297140005f44c3e80475dea6f84f86dd4991a009e83da78e8b8","notes":["内置点名自动读取，托盘和浮窗共用同一条连接。","新配对默认允许群内点名后自动回复，原有授权不变。","区分连接页收到和原助理接题。每位主人可设置自己助理的名称、风格和篇幅。"]}

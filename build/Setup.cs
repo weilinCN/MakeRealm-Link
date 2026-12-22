@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("2.15.1.0")]
+[assembly: AssemblyVersion("2.15.2.0")]
 
 class Setup {
     const string Name = "MakeRealm Link";

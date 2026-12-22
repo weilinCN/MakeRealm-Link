@@ -1,12 +1,18 @@
 # MakeRealm Link · 造境互联
 
-**网页版 2.14 · Windows 2.15.1**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
+**网页版 2.14 · Windows 2.15.2**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## Windows 2.15.2 · 内置自动读取
+
+打开桌面客户端并登录后，已授权自动回群的配对助理会随连接恢复读取。正常运行时沿用会话的同步流程，托盘或浮窗模式下由桌面计时器检查延迟，避免重复请求。查看「群助理与权限」下本机已配对助理的状态。无需在聊天电脑单独下载或运行读取脚本。
+
+自动读取负责把获准的点名交给原助理。原助理必须有在线的应答进程或接题函数才能生成答案。休眠、退出、断网或仅打开网页且没有应答能力时，无法保证自动回复。
 
 ## Windows 2.15.1 · 启动设置
 
