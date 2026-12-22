@@ -329,14 +329,14 @@ function catchUp(id,lastId){
    const old=stored(p.key);
    for(const m of rows){
     if(m.id<=p.through)continue;
-    if(m.user.id!==me.id&&(!old||m.id>old.through||old.pending.has(m.id)))p.pending.add(m.id);
+    if(incomingMessage(m)&&(!old||m.id>old.through||old.pending.has(m.id)))p.pending.add(m.id);
     p.through=m.id
    }
    p.delay=0;saveCursor(p);
    const last=rows.at(-1);
    if((previews.get(id)?.id||0)<last.id)previews.set(id,last);
    nav();if(active?.id===id)scheduleRead();
-   const incoming=rows.findLast(m=>p.pending.has(m.id)&&m.user.id!==me.id&&(!old||m.id>old.through));
+   const incoming=rows.findLast(m=>p.pending.has(m.id)&&incomingMessage(m)&&(!old||m.id>old.through));
    if(incoming&&!roomQuiet(id))FloatLink.notify(id,incoming)
   }
  }
@@ -353,7 +353,7 @@ async function displayBatch(rows){
  if(opening===epoch)return;
  render();
  if(show){
-  const first=fresh.find(m=>m.user.id!==me.id);
+  const first=fresh.find(incomingMessage);
   if(first)jumpTo(first.id);else bottom()
  }else if($('#lookup').hidden)$('#latest').hidden=false
 }
@@ -435,6 +435,12 @@ function avatar(user,n=el('span','','avatar')){
  return n
 }
 function display(u){return Profile.name(person(u))}
+function incomingMessage(m){return m.user.id!==me.id||!!m.autoReply}
+function messageAuthor(m,room=active){
+ const owner=Profile.name(room?.members?.find(u=>u.id===m.user.id)||m.user);
+ if(m.ai)return (m.agentName||owner+' 的助手')+' · AI';
+ return m.user.id===me.id?'我':owner
+}
 function person(u){return active?.members.find(x=>x.id===u.id)||u}
 function latest(r){
  const m=previews.get(r.id);
@@ -491,7 +497,7 @@ function nav(){
    top.append(pin)
   }
   if(m)top.append(el('time',clock(m.time)));
-  let preview=m&&r.keyId?'加密消息':m?(m.ai?'AI · ':'')+(m.user.id===me.id?'我':Profile.name(r.members.find(u=>u.id===m.user.id)||m.user))+'：'+(m.text||mediaName(m.file)):'还没有消息';
+  let preview=m&&r.keyId?'加密消息':m?messageAuthor(m,r)+'：'+(m.text||mediaName(m.file)):'还没有消息';
   const sub=row(el('small',draftText?'草稿 · '+draftText:preview));
   if(draftText)sub.firstChild.classList.add('draftHint');
   if(unread.get(r.id))sub.append(el('span',Math.min(unread.get(r.id),99)+(unread.get(r.id)>99?'+':''),'badge'));
@@ -658,7 +664,7 @@ $('#prefs').onclick=()=>{
   entry('重看新手引导',()=>Guide.show(),'guideReplay','chat'),
   el('p','AI 的回复方式由配对授权决定。远程任务需要单独连接。'));
  const about=el('div','','linkVersion');
- about.append(el('p',warning+' · 界面 2.14'));
+ about.append(el('p',warning+' · 界面 2.16.0'));
  if(cloud)about.append(el('p','单个附件最多 20 MB，账号附件容量 128 MB。'));
  if(!cloud&&desktop()?.switch_server)about.append(button('切换服务器',()=>desktop().switch_server(),'switchserver'));
  const logout=action('退出登录',async()=>{
@@ -963,7 +969,7 @@ async function historyPage(dir='',wanted=null){
  scheduleRead()
 }
 $('#older').onclick=guarded($('#older'),()=>historyPage('before'));
-const summary=m=>(m.agentName||display(m.user))+' · '+(m.text||m.file?.name||'').slice(0,80);
+const summary=m=>messageAuthor(m)+' · '+(m.text||m.file?.name||'').slice(0,80);
 async function receive(m,delta=false){
  const r=rooms.find(x=>x.id===m.roomId),id=me?.id;
  if(r?.keyId){m=await Vault.open(id,r,m);if(me?.id!==id)return}
@@ -993,18 +999,18 @@ function size(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024
 function appendMessage(m,prev){
  const date=new Date(m.time),day=date.toLocaleDateString();
  if(!prev||new Date(prev.time).toLocaleDateString()!==day)list.append(el('div',day===new Date().toLocaleDateString()?'今天':day,'date'));
- const mine=m.user.id===me.id,item=el('article','','item'+(mine?' mine':'')+(m.ai?' ai':'')),body=el('div'),bubble=el('div','','bubble');
+ const mine=m.user.id===me.id&&!m.ai,item=el('article','','item'+(mine?' mine':'')+(m.ai?' ai':'')),body=el('div'),bubble=el('div','','bubble');
  const time=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}),info=el('small');
  item.id='msg-'+m.id;
  if(prev&&prev.user.id===m.user.id&&prev.ai===m.ai&&prev.agentId===m.agentId&&!m.mentionId&&!m.autoReply&&!prev.autoReply&&m.time-prev.time<120000&&new Date(prev.time).toLocaleDateString()===day){
   item.classList.add('continued');bubble.title=time;
  }
  {
-  const by=el(m.ai?'em':'b',(m.ai?'AI · ':'')+(mine?'我':display(m.user)));
-  if(!mine){by.dataset.author=m.user.id;by.dataset.prefix=m.ai?'AI · ':'';by.title='@'+m.user.username}
+  const by=el(m.ai?'em':'b',messageAuthor(m));
+  if(!mine&&!m.ai){by.dataset.author=m.user.id;by.dataset.prefix=m.ai?'AI · ':'';by.title='@'+m.user.username}
   if(mine&&!m.ai){by.textContent=Profile.name(me);by.dataset.author=m.user.id;by.dataset.prefix='';by.className='selfBy'}
   if(m.agentId){
-   by.textContent=m.agentName+' · AI';by.removeAttribute('data-author');
+   by.title='由 @'+m.user.username+' 配对';
    const owner=el('span',m.autoReply?'自动回复':display(m.user)+' 确认','agentOwner');
    owner.title='由 @'+m.user.username+(m.autoReply?' 授权自动回复':' 确认发送');
    info.append(by,owner)
@@ -1034,7 +1040,7 @@ function appendMessage(m,prev){
  const clip=button('',()=>copy(m.text),'','copyText');clip.title='复制文字';clip.setAttribute('aria-label',clip.title);icon(clip,'copy');clip.hidden=!m.text;
  const tools=row(reply,clip);tools.classList.add('tools');
  const face=avatar(person(m.user));if(m.ai){face.className='avatar bot';face.title='AI · '+display(m.user);face.removeAttribute('data-person');face.replaceChildren($('#logo').content.cloneNode(true));face.setAttribute('aria-label',face.title)}
- if(m.agentId)LinkAgents.identify(face,m);
+ if(m.agentId){LinkAgents.identify(face,m);face.setAttribute('aria-label',face.title)}
  if(m.mentionId&&!m.locked)LinkAgents.address(bubble,m);
  item.append(face,body,tools);list.append(item)
 }

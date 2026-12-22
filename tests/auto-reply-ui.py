@@ -117,6 +117,11 @@ def invitation(p, mode, starts, agent_id=None, previous=None):
     if mode != 'manual':
         p.click('#replyMode-' + mode)
     selected(p, mode)
+    if mode != 'manual':
+        history=p.locator('#pairHistory')
+        expect(history).to_have_attribute('aria-checked','false' if os.getenv('MRL_QA_ENCRYPTED') else 'true')
+        if mode=='self' and history.get_attribute('aria-checked')=='true':
+            history.click()
     assert len(starts) == before, 'Changing the switch must not start a pairing'
     with p.expect_response(BASE + '/api/pair/start') as creation:
         p.click('#pairContinue')
@@ -237,7 +242,12 @@ def question(r, text):
     expect(r.locator('#delivery')).to_be_visible()
     expect(r.locator('#answer')).to_contain_text('自动回群')
     body = r.locator('#material').inner_text()
-    assert not any(word in body for word in (test.PHOTO, OLD, PLAIN, OTHER, DRAFT, '苏木', '小北'))
+    assert not any(word in body for word in (test.PHOTO, OTHER, DRAFT, '苏木', '小北'))
+    if os.getenv('MRL_QA_ENCRYPTED'):
+        assert OLD not in body and PLAIN not in body
+    else:
+        assert body.index(OLD)<body.index(PLAIN)<body.index(text)
+        if text==PENDING: assert ANSWER in body and AGENT in body
 
 
 def answer(r, p, q, source, reply):

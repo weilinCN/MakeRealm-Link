@@ -243,3 +243,4 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
  .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])) .agentBadge{display:none}
 }
 .item .bubble .replyProgress{display:block;margin-top:5px;font-size:.75rem;line-height:1.45;letter-spacing:0;color:inherit;opacity:.75;font-weight:450;overflow-wrap:anywhere}
+.rpExtra #pairHistory{grid-column:1/-1;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0}

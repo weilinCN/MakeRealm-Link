@@ -73,7 +73,7 @@
   $('start').disabled=!valid||loading;
   text('terms','我已阅读并同意协作规范 v'+base.version+'，允许按上述范围自动回群。');
   const destination=local()?'本机模型':base.providers[provider()]?.split(' · ')[0]||'所选服务';
-  const privacy=local()?'仅传本条，不含历史。':'点名文字将发送给 '+destination+'，调用可能产生费用。';
+  const privacy=local()?'在本机处理提问及获准的群聊上下文。':'提问及获准的群聊上下文将发送给 '+destination+'，调用可能产生费用。';
   text('delivery',(info?.length||'按需展开')+' · '+privacy);
   if(!local())text('providerNote',privacy+' 密钥只在应答器内输入。')
  }

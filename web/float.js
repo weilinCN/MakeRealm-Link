@@ -261,13 +261,13 @@ window.FloatLink=(()=>{
  function notify(id,message){
   if(!ready()||owner!==me.id||!config.alerts||dlg.open||(state!=='mini'&&state!=='alert'))return;
   const room=rooms.find(r=>r.id===id);
-  if(!room||!unread.get(id)||!message?.user||message.user.id===me.id||(message.roomId!=null&&message.roomId!==id))return;
+  if(!room||!unread.get(id)||!message?.user||!incomingMessage(message)||(message.roomId!=null&&message.roomId!==id))return;
   if(target===id&&lastMessage&&message.id<=lastMessage)return;
   target=id;lastMessage=message.id;
   // No room name, author, filename or text in count-only mode or encrypted rooms.
   const detail=config.detail&&!room.keyId&&!message.locked&&!message.encrypted;
   title.textContent=detail?room.name:'收到新消息';
-  description.textContent=detail?(message.text?.trim().replace(/\s+/g,' ').slice(0,72)||'收到一份附件'):'展开查看';
+  description.textContent=detail?(message.ai?messageAuthor(message,room)+'：':'')+(message.text?.trim().replace(/\s+/g,' ').slice(0,72)||'收到一份附件'):'展开查看';
   if(state==='mini')change('alert');else refresh();
   clearTimeout(timer);animation?.cancel();
   if(!reduced())animation=LinkMotion.animate(progress,[{transform:'scaleX(1)'},{transform:'scaleX(0)'}],config.seconds*1000,0,'linear');

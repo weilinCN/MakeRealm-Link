@@ -282,6 +282,8 @@ main:not(.chronicle) .selfBy{display:none}
 main:not(.chronicle) .item.ai .avatar.bot{background:var(--sun);color:var(--note)}
 main:not(.chronicle) .item.ai em{color:var(--note)}
 .chronicle .item{--face:37px;--lead:15px;gap:var(--lead);margin-bottom:25px;position:relative;align-items:start;min-height:34px}
+.item.ai .agentOwner{display:inline-block;flex:none;border-radius:7px;background:var(--chip);color:var(--muted);font-size:11px;font-weight:500;padding:2px 6px;line-height:1.4}
+.item.ai small em{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .chronicle .item.mine{flex-direction:row}
 .chronicle .item>.avatar{display:grid;width:var(--face);height:var(--face);margin-top:1px;z-index:1}
 .chronicle .item>.avatar.bot{background:var(--sun);color:var(--note);box-shadow:inset 0 0 0 1px #ae784725}

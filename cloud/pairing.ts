@@ -90,6 +90,7 @@ export async function relay(req:Request,env:any,op:string){
  await ensurePairings(db);
  if(op==='start'){
   const rid=d.room,replyMode=mode(d),persistent=persist(d);
+  const shareHistory=d.shareHistory===true&&replyMode!=='manual';
   if(!Number.isSafeInteger(rid)||rid<1)fail("请先选择群聊");
   await limit(db,'pair-start:'+uid,10);
   if(persistent)await ensurePersistentRevocation(db);
@@ -99,26 +100,26 @@ export async function relay(req:Request,env:any,op:string){
     db.prepare("DELETE FROM link_pairings WHERE expires<=?").bind(now),
     db.prepare("UPDATE link_pairings SET task=NULL,question=NULL,answer=NULL,sourceId=NULL,deadline=NULL WHERE deadline<=?").bind(now),
     db.prepare("DELETE FROM link_pairings WHERE session=? AND rid=? AND agent IS NULL").bind(sid,rid),
-    db.prepare("INSERT INTO link_pairings(id,owner,session,rid,invite,expires,replyMode,persistent,ownerSeen,originSession) SELECT ?,?,?,?,?,?,?,?,?,? "+
+    db.prepare("INSERT INTO link_pairings(id,owner,session,rid,invite,expires,replyMode,persistent,ownerSeen,originSession,shareHistory) SELECT ?,?,?,?,?,?,?,?,?,?,? "+
     "WHERE EXISTS(SELECT 1 FROM members WHERE rid=? AND uid=?) AND NOT EXISTS(SELECT 1 FROM agent_policy WHERE rid=? AND policy='off') "+
     "AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND uid=? AND expires>?)")
-    .bind(id,uid,sid,rid,await sha(invite),expires,replyMode,+persistent,now,persistent?sid:null,rid,uid,rid,sid,uid,sec)]);
+    .bind(id,uid,sid,rid,await sha(invite),expires,replyMode,+persistent,now,persistent?sid:null,+shareHistory,rid,uid,rid,sid,uid,sec)]);
    return result.meta.changes
   });
   if(!created)fail("请确认群成员身份与助理权限",403);
-  return Response.json({invite,id,expires,replyMode,persistent})
+  return Response.json({invite,id,expires,replyMode,persistent,shareHistory})
  }
  if(op==='claim'){
   const pass=random(),code=String(randomInt(100000,1000000)),responder=responderOf(d);
   const engine=engineOf(d,responder),invite=await sha(key(d.invite));
   const row=await db.prepare("UPDATE link_pairings AS p SET invite=NULL,peer=?,code=?,seen=?,responder=?,runnerState=?,engine=? "+
    "WHERE invite=? AND peer IS NULL AND expires>? AND (?='browser' OR p.replyMode IN ('mention','self')) AND "+valid+
-   " RETURNING expires,replyMode,persistent,responder,runnerState,engine,seen")
+   " RETURNING expires,replyMode,persistent,shareHistory,responder,runnerState,engine,seen")
    .bind(await sha(pass),code,now,responder,responder==='runner'?'paused':null,engine,invite,now,responder,sec).first();
   if(!row&&responder==='runner'&&await db.prepare("SELECT 1 FROM link_pairings AS p WHERE invite=? AND peer IS NULL AND expires>? AND replyMode='manual' AND "+valid)
     .bind(invite,now,sec).first())fail("手动审核邀请不能连接自动应答器。请重新选择允许点名回复的连接方式。",409);
   if(!row)fail("链接已使用或过期，请让发起人重新配对",410);
-  return Response.json({pass,code,expires:row.expires,replyMode:row.replyMode,persistent:!!row.persistent,...presence(row,now)})
+  return Response.json({pass,code,expires:row.expires,shareHistory:!!row.shareHistory,replyMode:row.replyMode,persistent:!!row.persistent,...presence(row,now)})
  }
  // Resume, or revoke before resuming, only with the same account and device
  // proof. A peer may inspect a paused status or stop but cannot read a task.
@@ -130,7 +131,7 @@ export async function relay(req:Request,env:any,op:string){
  const approved="p.persistent=1 AND p.protocol IS NULL AND p.agent=? AND p.session=? AND "+live;
  const gate=resume?'(('+renewable+') OR ('+approved+'))':(allowPaused||cancel)?'('+live+' OR ('+renewable+'))':live;
  const gateArgs=resume?[protocol,d.agent,sid,sec]:(allowPaused||cancel)?[sec,protocol]:[sec];
- const row=await db.prepare("SELECT p.*,"+live+" AS ownerLive FROM link_pairings p WHERE "+clause+
+ const row=await db.prepare("SELECT p.*,COALESCE((SELECT policy FROM agent_policy WHERE rid=p.rid),'context') AS policy,"+live+" AS ownerLive FROM link_pairings p WHERE "+clause+
   " AND expires>? AND "+authorized+" AND "+gate).bind(sec,...args,now,...gateArgs).first();
  if(!row)return end();
  const {id,replyMode}=row;
@@ -255,7 +256,10 @@ export async function relay(req:Request,env:any,op:string){
   // A browser-only assistant may need a cold start before seeing the task.
   // This does not extend a grant or the freshness window for a new request.
   const deadline=Math.min(row.expires,now+(auto&&persistent&&!runner&&!(row.readerSeen>now-30000)?240000:90000));
+  const history=d.context===true;
+  if(history&&(!auto||!row.shareHistory||row.policy!=='context'))fail("此连接未获群聊上下文授权",403);
   const eligible=auto?` AND p.replyMode IN ('mention','self') AND ?>p.floor AND ?>p.consumed
+   ${history?"AND p.shareHistory=1 AND NOT EXISTS(SELECT 1 FROM agent_policy WHERE rid=p.rid AND policy<>'context')":""}
    AND EXISTS(SELECT 1 FROM messages m
     JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce
     JOIN members u ON u.rid=m.rid AND u.uid=m.uid
@@ -298,7 +302,7 @@ export async function relay(req:Request,env:any,op:string){
  if(peer&&!runner&&now-row.seen>7000)await db.prepare("UPDATE link_pairings SET seen=? WHERE id=?").bind(now,id).run();
  if(!peer&&now-row.ownerSeen>15000)await db.prepare("UPDATE link_pairings SET ownerSeen=? WHERE id=? AND session=?").bind(now,id,sid).run();
  const phase=!row.peer?'unused':!row.agent?'waiting':row.protocol!==protocol?'protocol':row.deadline>now?(row.answer?'answered':'question'):'ready';
- const out:any={phase,code:row.code,expires:row.expires,replyMode,persistent,floor:row.floor,...presence(row,now)};
+ const out:any={phase,shareHistory:!!row.shareHistory,policy:row.policy,code:row.code,expires:row.expires,replyMode,persistent,floor:row.floor,...presence(row,now)};
  // A relay is not a sender. Pause work if the authenticated owner's page
  // disappears. Withhold all job identifiers and ciphertext while paused.
  if(peer&&runner&&phase==='question'&&(!running(d.runnerState)||!running(row.runnerState)||

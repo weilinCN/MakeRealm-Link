@@ -1,1 +1,1 @@
-{"product":"MakeRealmLink","platform":"windows-x64","version":"2.15.4","size":19397120,"sha256":"543d617d4569b033851abc843061c86fa57f9edfff4584d4166d2a54107d31e2","notes":["内置 Gemini、Claude、DeepSeek 网页唤醒插件，无需另外下载。","长期网页配对时可打开内置插件目录，已有配对可在回复偏好中找到入口。","首次加载、网站权限和指定对话绑定需本人确认。此插件不控制 Codex 桌面会话。"]}
+{"product":"MakeRealmLink","platform":"windows-x64","version":"2.16.0","size":19399168,"sha256":"750fe7eaa1a20ce36907f5b235cd8a48ca6bb1ae97cac732c92352d184fabd2a","notes":["助理自动回复独立显示，支持未读计数、引用和悬浮窗提醒。","普通群新配对默认附带近期群聊上下文，可在连接前关闭。加密群需主动开启，旧配对需重新授权。","内置 Wake 1.1.0，支持原助理参考已知的非敏感偏好。"]}

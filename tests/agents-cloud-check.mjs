@@ -66,7 +66,7 @@ await call(b,'join',{invite:first.invite});
 const agents='rooms/1/agents',messages='rooms/1/messages';
 const join={op:'join',provider:'codex',name:'设计助理'};
 sql.exec("INSERT INTO messages(rid,uid,text,ai,nonce,ts) VALUES(1,1,'old',0,'v28',0)");
-assert.deepEqual(await call(a,agents),{policy:'mention',agents:[]});
+assert.deepEqual(await call(a,agents),{policy:'context',agents:[]});
 sql.exec(schema('upgrade-2.9.sql'));
 assert.equal((await call(a,messages)).messages[0].text,'old');
 await call(other,agents,undefined,403);
@@ -335,8 +335,8 @@ await pair(b,'ask',{id:old.id,agent,sourceId:oldMessage.id,box:question,replyMod
 const rosterMode=async()=> (await call(a,agents)).agents.find(t=>t.id===agent).replyMode;
 assert.equal(await rosterMode(),'manual');
 
-async function grant(mode,client=b,rid=room,actor=agent){
-  const {id,invite,replyMode}=await pair(client,'start',{room:rid,replyMode:mode});
+async function grant(mode,client=b,rid=room,actor=agent,shareHistory=false){
+  const {id,invite,replyMode}=await pair(client,'start',{room:rid,replyMode:mode,shareHistory});
   assert.equal(mode,replyMode);
   const {pass,code,replyMode:claimed}=await pair(visitor,'claim',{invite});
   assert.equal(mode,claimed);
@@ -349,7 +349,7 @@ async function grant(mode,client=b,rid=room,actor=agent){
   const consent=await pair(visitor,'accept',{pass,version,replyMode});
   assert.equal(consent.replyMode,mode);
   const ready=await pair(client,'status',{id});
-  assert.equal(ready.replyMode,mode);
+  assert.equal(ready.replyMode,mode);assert.equal(ready.shareHistory,shareHistory);
   assert.equal(ready.floor,consent.floor);
   return {id,pass,floor:ready.floor};
 }
@@ -382,6 +382,8 @@ await call(b,messages,post(on,manualTask.task,oldText),403);
 await pair(b,'finish',{id:on.id,task:manualTask.task});
 const firstQuestion=await mention(a);
 assert.equal((await pair(visitor,'accept',{pass:on.pass,version,replyMode:'mention'})).floor,on.floor);
+await call(a,agents,{op:'policy',policy:'context'});
+await pair(b,'ask',{id:on.id,agent,sourceId:firstQuestion.id,box:question,context:true},403);
 const {task:automated}=await askFor(on,firstQuestion);
 const packet=post(on,automated,firstQuestion);
 assert.equal((await pair(visitor,'check',{pass:on.pass})).sourceId,firstQuestion.id);
@@ -399,6 +401,8 @@ await call(b,messages,{...packet,replyId:oldMessage.id},403);
 await call({...b2,binding:b.binding},messages,packet,403);
 const posted=await call(b,messages,packet);
 assert.equal(posted.autoReply,true);
+const preview=(await call(a,'me')).rooms.find(r=>r.id===room).last;
+assert.equal(preview.agentId,agent);assert.equal(preview.agentName,posted.agentName);assert.equal(preview.autoReply,true);
 assert.equal(posted.replyId,firstQuestion.id);
 assert.equal(posted.agentId,agent);
 assert.equal((await call(b,messages,packet)).id,posted.id);
@@ -439,7 +443,13 @@ beforeBatch=()=>sql.prepare('DELETE FROM link_pairings WHERE id=?').run(restrict
 await call(b,messages,post(restricted,revokeTask.task,revoke),403);
 assert.equal(sql.prepare("SELECT count(*) n FROM agent_auto_replies WHERE sourceId=?").get(revoke.id).n,0);
 assert.equal(sql.prepare("SELECT count(*) n FROM messages WHERE reply=?").get(revoke.id).n,0);
-const suspended=await grant('mention');
+const suspended=await grant('mention',b,room,agent,true);
+assert.equal((await pair(b,'status',{id:suspended.id})).policy,'context');
+const historyJob={id:suspended.id,agent,sourceId:(await mention(a)).id,box:question,context:true};
+await pair(b,'ask',historyJob);
+await call(a,agents,{op:'policy',policy:'mention'});
+assert.equal((await pair(visitor,'check',{pass:suspended.pass})).box,undefined);
+await pair(b,'ask',{...historyJob,sourceId:(await mention(a)).id},403);
 const newer=await mention(a);
 const lastTask=await askFor(suspended,newer);
 await visitorReply(suspended,lastTask.task);

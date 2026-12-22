@@ -123,7 +123,9 @@ class Chat(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cookie['samesite'], 'Strict')
             self.assertNotIn(cookie.value, str(data))
         aid = data['joinedId']
-        self.assertEqual(data['policy'], 'mention')
+        self.assertEqual(data['policy'], 'context')
+        await self.api(alice, path, dict(op='policy', policy='mention'))
+        self.assertEqual((await self.api(bob, path))['policy'], 'mention')
         self.assertEqual(data['agents'], [dict(name=join['name'], provider='codex', id=aid,
                                               owner=2, mineHere=True)])
         self.assertEqual((await self.api(bob, path, join))['joinedId'], aid)
@@ -139,12 +141,19 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.next_message(ws), sent)
         self.assertEqual(sent['agentName'], join['name'])
         self.assertTrue(sent['ai'])
+        for client in (alice, bob):
+            last = (await self.api(client, '/api/me'))['rooms'][0]['last']
+            for field in ('id', 'ai', 'agentId', 'agentName', 'agentProvider', 'user'):
+                self.assertEqual(last[field], sent[field])
         self.assertEqual(sent, await self.api(bob, self.messages, msg))
         await denied(bob, self.messages, dict(msg, mentionId=paired), 400)
         await denied(bob, self.messages, dict(msg, agentId=paired), 409)
         ping = await self.api(alice, self.messages, dict(text='请看', mentionId=aid))
         self.assertEqual(ping['mentionName'], join['name'])
         self.assertFalse(ping['ai'])
+        last = (await self.api(bob, '/api/me'))['rooms'][0]['last']
+        self.assertNotIn('agentId', last)
+        self.assertEqual(last['mentionId'], aid)
         await denied(bob, path, dict(op='policy', policy='off'))
         await self.api(alice, path, dict(op='policy', policy='off'))
         await denied(alice, path, join)

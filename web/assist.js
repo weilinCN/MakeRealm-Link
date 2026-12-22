@@ -127,13 +127,20 @@ window.Assist=(()=>{
  // silently enter a prompt. Files, locked text and account names are excluded.
  function selectedText(){
   const authors=new Map();
-  const items=messages.filter(m=>!m.locked&&m.user&&typeof m.text==='string'&&m.text.trim()).slice(-10);
-  return items.map(m=>{
+  const items=messages.filter(m=>m.roomId===active.id&&!m.locked&&!m.file&&m.user&&typeof m.text==='string'&&m.text.trim()&&!LinkReply.risky(m.text)&&!LinkReply.risky(m.agentName||'')).slice(-80);
+  const lines=items.map(m=>{
    const uid=m.user.id;
    if(uid!==me.id&&!authors.has(uid))authors.set(uid,authors.size+1);
    const name=uid===me.id?'我':'成员 '+authors.get(uid);
-   return (m.ai?'AI · ':'')+name+'  '+m.text.trim()
-  })
+   return JSON.stringify([m.agentId?name+'的 AI · '+m.agentName:m.ai?'AI · '+name:name,m.text.trim()])
+  });
+  let free=5000;
+  const result=[];
+  for(const line of lines.reverse()){
+   if(line.length+2>free)break;
+   result.unshift(line);free-=line.length+2
+  }
+  return result
  }
  function preferences(roomId){
   const key=roomId?'mrl.reply.v1.'+me.id+'.'+roomId:'';
@@ -221,7 +228,7 @@ window.Assist=(()=>{
   if(!material&&context&&messages.some(m=>!m.locked&&m.text?.trim())){
    const row=el('label','','assistCheck'),title=el('span','附上最近的聊天文字');
    include.setAttribute('aria-controls',preview.id);
-   row.append(include,title,el('span','最多 10 条','assistLimit'));
+   row.append(include,title,el('span','最多 80 条','assistLimit'));
    note.textContent='请确认有权分享这些文字，删去私人信息。';note.hidden=true;
    include.onchange=()=>{
     const items=include.checked?selectedText():[];
@@ -231,7 +238,8 @@ window.Assist=(()=>{
     preview.value=items.join('\n\n');preview.hidden=!include.checked;
     if(include.checked)LinkMotion.animate(preview,[{opacity:.3,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],195)
    };
-   box.append(row,note,preview)
+   box.append(row,note,preview);
+   if(!encrypted){include.checked=true;include.onchange()}
   }
   if(encrypted)box.append(el('p','复制或提交的文字将离开本群的加密范围。','assistHint'));
   const footer=el('details','','assistGuidelines');
@@ -542,7 +550,7 @@ window.Assist=(()=>{
    if(requiresConsent)consentText.textContent=web?'同意将以上材料复制到剪贴板，供本次总结使用。':
     '同意将以上文字交给 '+(a?.name||'本机 Codex')+(summary?' 总结一次':' 起草一次');
    about.textContent=summary?'只使用上方材料。请确认有权分享，并删去私人信息。':
-    (provider==='paired'?'本次文字将提交给配对端。':'')+(room.policy==='context'?'附带聊天内容需单独勾选。':'本群仅允许单次提问，不附带历史消息。');
+    (provider==='paired'?'本次文字将提交给配对端。':'')+(room.policy==='context'?'可预览、修改或取消附带的聊天文字。':'本群仅允许单次提问，不附带历史消息。');
    answer.placeholder=web?'把 AI 的回复粘贴到这里…':'起草结果将显示在这里，也可粘贴已有草稿。';
    plan.update();refresh()
   }

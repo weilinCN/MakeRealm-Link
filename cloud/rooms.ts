@@ -1,7 +1,7 @@
 /** Independent MakeRealm accounts and private rooms. All SQL values are bound. */
 import {timingSafeEqual} from "node:crypto";
 import {Buffer} from "node:buffer";
-import {roomAgents,withAgentSchema} from "./agents.ts";
+import {agentFields,roomAgents,withAgentSchema} from "./agents.ts";
 import {changeTotp,fail,factorVersion,features,limit,resetEmailProof,revokeDevice,securityInfo,
   sessionDevice,sha,startEmail,verifyEmail,verifyTotp} from "./guard.ts";
 export {limit,sha};
@@ -54,7 +54,7 @@ export async function auth(req: Request, env: any): Promise<number> {
 }
 
 export async function snapshot(db: any, uid: number, selectedRoom: number|null = null) {
-  const [profile,list] = await db.batch([
+  const [profile,list] = await withAgentSchema<any[]>(db,()=>db.batch([
     db.prepare(`SELECT u.id,u.username,v.avatar,COALESCE(p.display_name,'') displayName,
       COALESCE(p.portrait,'') portrait FROM users u LEFT JOIN user_avatars v ON v.uid=u.id
       LEFT JOIN user_profiles p ON p.uid=u.id WHERE u.id=?`).bind(uid),
@@ -66,18 +66,21 @@ export async function snapshot(db: any, uid: number, selectedRoom: number|null =
              JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
              LEFT JOIN user_profiles p ON p.uid=m.uid
              WHERE m.rid=r.id ORDER BY m.rowid)) roster,
-      t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,t.ai,t.name filename,t.mime
+      t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,t.ai,t.name filename,t.mime,
+      g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName,b.sourceId autoSource
       FROM members s JOIN rooms r ON r.id=s.rid
       LEFT JOIN messages t ON t.id=(SELECT id FROM messages WHERE rid=s.rid ORDER BY id DESC LIMIT 1)
       LEFT JOIN users a ON a.id=t.uid
+      LEFT JOIN message_agents g ON g.rid=t.rid AND g.uid=t.uid AND g.nonce=t.nonce
+      LEFT JOIN agent_auto_replies b ON b.rid=g.rid AND b.uid=g.uid AND b.nonce=g.nonce AND b.agentId=g.agentId
       WHERE s.uid=? ORDER BY t.id DESC,s.rowid`).bind(uid)
-  ]);
+  ]));
   if(!profile.results.length) fail("请重新登录",401);
   const rooms = list.results.map((r:any)=>({
     id:r.id, name:r.name, owner:r.owner, ...(r.key_id?{keyId:r.key_id}:{}), ...(r.invite ? {invite:r.invite} : {}),
     members:JSON.parse(r.roster),
     last:r.mid==null ? null : {
-      id:r.mid, time:r.ts, user:{id:r.uid,username:r.username}, text:r.key_id?"加密消息":r.snippet, ai:!!r.ai,
+      id:r.mid, time:r.ts, user:{id:r.uid,username:r.username}, text:r.key_id?"加密消息":r.snippet, ai:!!r.ai,...agentFields(r),
       file:r.filename ? {name:r.filename,mime:r.mime} : null
     }
   }));

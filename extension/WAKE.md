@@ -2,7 +2,7 @@
 
 [下载 Chromium 扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Wake.zip)
 
-将一个已有长期授权的 Link 访客连接台与同一浏览器中的原 AI 网页会话绑定。扩展只向选定的对话提交已授权的点名文本和表达偏好，等待该轮带唯一标记的新回答，由 Link 引用回群。不会创建新的对话或改用其他模型。仅适用于有固定会话地址的 Gemini、Claude 和 DeepSeek 网页。请遵守所用服务的条款和账号限制。
+将一个已有长期授权的 Link 访客连接台与同一浏览器中的原 AI 网页会话绑定。扩展只向选定的对话提交已授权的点名文本、群聊上下文和表达偏好，等待该轮带唯一标记的新回答，由 Link 引用回群。不会创建新的对话或改用其他模型。仅适用于有固定会话地址的 Gemini、Claude 和 DeepSeek 网页。请遵守所用服务的条款和账号限制。
 
 1. 下载并解压。在 Edge 或 Chrome 的扩展管理页打开开发者模式，选择「加载已解压的扩展程序」，选中有 manifest.json 的文件夹。
 2. 在同一浏览器个人资料打开授权自动回群的长期 Link 访客连接台和原 AI 的专用对话。旧配对页空闲时刷新一次。不要在同一浏览器打开两份相同会话。

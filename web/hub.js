@@ -40,7 +40,7 @@ window.LinkHub=(()=>{
   cell.dataset.room=r.id;
   const center=el('div','','hCopy');
   const draft=states.get(r.id)?.text;
-  const line=r.keyId?'端到端加密':draft?'草稿 · '+draft:m?[(m.agentName||Profile.name(r.members.find(u=>u.id===m.user.id)||m.user)),m.text||mediaName(m.file)].join(' · '):r.members.length+' 位成员';
+  const line=r.keyId?'端到端加密':draft?'草稿 · '+draft:m?[messageAuthor(m,r),m.text||mediaName(m.file)].join(' · '):r.members.length+' 位成员';
   center.append(el('b',r.name),el('small',line));
   cell.append(avatar(r),center);
   if(num)cell.append(el('span',num>99?'99+':String(num),'hUnread'));

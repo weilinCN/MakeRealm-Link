@@ -223,9 +223,9 @@ def _cli(args, profile, adapter=None):
     key = ''
     if not revoke:
         if custom:
-            print('仅把本条文字交给你指定的应答函数。请确认已禁用工具、历史记录和私人资料。')
+            print('点名及授权的本群上下文会交给指定的应答函数。可沿用已有偏好，不得代为操作设备或公开私人资料。')
         elif config['provider'] not in LOCAL:
-            print('本次点名文字会交给所选云服务，可能产生费用。密钥仅本次使用。')
+            print('本次点名及授权的本群上下文会交给所选云服务，可能产生费用。密钥仅本次使用。')
             key = _secret('API 密钥  ').strip()
         if input('同意以上范围与规范，并允许点名后自动回群？输入 YES 继续  ').strip() != 'YES':
             print('未开始连接。')

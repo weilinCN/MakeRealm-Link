@@ -157,14 +157,17 @@ def user(row):
     return dict(id=row['uid'], username=row['username'])
 
 
+def agent_tags(row):
+    return {key: row[key] for key in ('agentId', 'agentName', 'agentProvider', 'mentionId', 'mentionName')
+            if row[key] is not None}
+
+
 def message(row):
     file = None
     if row['path']:
         file = dict(name=row['name'], size=row['size'], mime=row['mime'],
                     url='/api/files/' + str(row['id']))
-    tag = {key: row[key] for key in ('agentId', 'agentName', 'agentProvider', 'mentionId', 'mentionName')
-           if row[key] is not None}
-    return dict(id=row['id'], roomId=row['rid'], user=user(row), ai=bool(row['ai']), **tag,
+    return dict(id=row['id'], roomId=row['rid'], user=user(row), ai=bool(row['ai']), **agent_tags(row),
                 text=row['text'], nonce=row['nonce'], replyId=row['reply'],
                 time=row['ts'], file=file)
 
@@ -475,10 +478,11 @@ class Chat:
                           LEFT JOIN user_profiles p ON p.uid=m.uid
                           WHERE m.rid=r.id ORDER BY m.rowid)) roster,
                    t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,
-                   t.ai,t.name filename,t.mime
+                   t.ai,t.name filename,t.mime,g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName
             FROM members s JOIN rooms r ON r.id=s.rid
             LEFT JOIN messages t ON t.id=(SELECT id FROM messages WHERE rid=s.rid ORDER BY id DESC LIMIT 1)
             LEFT JOIN users a ON a.id=t.uid
+            LEFT JOIN message_agents g ON g.rid=t.rid AND g.uid=t.uid AND g.nonce=t.nonce
             WHERE s.uid=? ORDER BY t.id DESC,s.rowid
         """
         for row in self.sql(inbox, (uid,)):
@@ -489,7 +493,7 @@ class Chat:
             if row['mid'] is not None:
                 file = dict(name=row['filename'], mime=row['mime']) if row['filename'] else None
                 item['last'] = dict(id=row['mid'], time=row['ts'], user=user(row),
-                                    text=row['snippet'], ai=bool(row['ai']), file=file)
+                                    text=row['snippet'], ai=bool(row['ai']), file=file, **agent_tags(row))
             rooms.append(item)
         return web.json_response(dict(user=profile, rooms=rooms, selectedRoom=selected))
 
@@ -709,6 +713,8 @@ class Chat:
                     if not name.isprintable() or not 1 <= len(name) <= 64:
                         raise Problem('群名请使用 1–64 个字符')
                     rid = self.sql('INSERT INTO rooms VALUES(NULL,?,?,?)', (name, uid, invite())).lastrowid
+                    # Existing rooms without a policy retain their original mention-only scope.
+                    self.sql("INSERT INTO agent_policy VALUES(?, 'context')", (rid,))
                 else:
                     code = field(d, 'invite').strip().upper()
                     row = self.sql('SELECT id FROM rooms WHERE invite=?', (code,)).fetchone()

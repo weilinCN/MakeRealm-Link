@@ -71,6 +71,7 @@ const pairColumns=[
   "responder TEXT NOT NULL DEFAULT 'browser' CHECK(responder IN ('browser','runner'))",
   "receipt TEXT",
   "readerSeen INTEGER",
+  "shareHistory INTEGER NOT NULL DEFAULT 0 CHECK(shareHistory IN (0,1))",
   "runnerState TEXT CHECK(runnerState IN ('ready','working','paused','error'))",
   "engine TEXT CHECK(engine IS NULL OR (responder='runner' AND engine IN ('local','cloud','agent')))"
 ];
@@ -82,7 +83,7 @@ const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
 )`;
 const dbError=(e:unknown)=>String(e)+' '+String((e as any)?.cause);
 export async function ensurePairings(db:any){
-  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession,responder,runnerState,engine,receipt,readerSeen FROM link_pairings LIMIT 1").first()}
+  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession,responder,runnerState,engine,receipt,readerSeen,shareHistory FROM link_pairings LIMIT 1").first()}
   catch(e){
     if(dbError(e).includes('no such table')){await db.prepare(pairingSchema).run();return}
     if(!dbError(e).includes('no such column'))throw e;
@@ -166,12 +167,12 @@ async function roster(db:any,rid:number,uid:number,proof:string){
   const now=Date.now();
   // A heartbeat describes a connected client. Only a dedicated responder
   // may report readiness, and even that is a self-report, not a model probe.
-  const {results}=await db.prepare(`SELECT COALESCE(p.policy,'mention') policy,
+  const {results}=await db.prepare(`SELECT COALESCE(p.policy,'context') policy,
     a.id,a.name,a.owner,a.provider,(a.owner=? AND a.device=?) mineHere,
     peer.replyMode,peer.responder,peer.runnerState,peer.engine,peer.readerSeen,peer.receipt,peer.deadline
     FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
     LEFT JOIN room_agents a ON a.rid=m.rid
-    LEFT JOIN link_pairings peer ON a.provider='paired' AND COALESCE(p.policy,'mention')<>'off' AND peer.id=(
+    LEFT JOIN link_pairings peer ON a.provider='paired' AND COALESCE(p.policy,'context')<>'off' AND peer.id=(
       SELECT l.id FROM link_pairings l
         JOIN sessions s ON s.token=l.session AND s.uid=l.owner
         JOIN members u ON u.uid=l.owner AND u.rid=l.rid
@@ -234,7 +235,15 @@ export async function roomAgents(req:Request,db:any,rid:number,uid:number){
       SELECT id,? FROM rooms WHERE id=? AND owner=? AND ${access}
       ON CONFLICT(rid) DO UPDATE SET policy=excluded.policy RETURNING rid`)
       .bind(d.policy,rid,uid,rid,uid);
-    const row=d.policy==="off"?await disableAgents(db,rid,uid,policy):await policy.first();
+    let row;
+    if(d.policy==="mention"){
+      // Cancel any in-flight automatic task potentially carrying room history.
+      await ensurePairings(db);
+      const [result]=await db.batch([policy,db.prepare(`UPDATE link_pairings SET task=NULL,question=NULL,answer=NULL,deadline=NULL,sourceId=NULL
+        WHERE rid=? AND shareHistory=1 AND sourceId IS NOT NULL AND EXISTS(SELECT 1 FROM rooms WHERE id=? AND owner=?) AND ${access}`)
+        .bind(rid,rid,uid,rid,uid)]);
+      row=result.results[0];
+    }else row=d.policy==="off"?await disableAgents(db,rid,uid,policy):await policy.first();
     if(!row)fail("仅群主可以管理 AI 权限",403);
   }else fail("请选择有效的操作");
   const response=Response.json({...await roster(db,rid,uid,digest(raw,uid,rid)),joinedId});

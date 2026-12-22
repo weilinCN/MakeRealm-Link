@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 
-CURRENT = '2.15.4'
+CURRENT = '2.16.0'
 _HOST = 'raw.githubusercontent.com'
 _ROOT = '/weilinCN/MakeRealm-Link/main/download/'
 _FEED = 'windows-update.json'

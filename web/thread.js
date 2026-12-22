@@ -123,7 +123,7 @@ window.Thread=(()=>{
    if(!valid())return;
    selected=i;
    const n=i<0?current:i,{m,kind}=rows[n],date=stamp(m);
-   const label=(m.ai?'AI · ':'')+(m.user?.id===me.id?'我':display(m.user));
+   const label=messageAuthor(m);
    const content=(kind==='image'?'图片':m.file?'附件':'')+(m.file?' · ':'')+
     (m.text||m.file?.name||'').slice(0,72).replace(/\s+/g,' ');
    rail.setAttribute('aria-valuenow',n+1);

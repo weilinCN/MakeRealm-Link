@@ -4,7 +4,7 @@
 window.LinkAgents=(()=>{
  const links=new Map(),delay=ms=>new Promise(r=>setTimeout(r,ms));
  const services={codex:'Codex',openai:'OpenAI',deepseek:'DeepSeek',paired:'提示词配对'};
- const modes={off:['关闭','暂停本群的点名和 AI 署名发言。'],mention:['仅提问','可按配对设置回应 @ 提问，不附带历史记录。'],context:['可选上下文','仅手动提问可勾选、预览和删改历史。自动回复只看当前提问。']};
+ const modes={off:['关闭','暂停本群的点名和 AI 署名发言。'],mention:['仅提问','可按配对设置回应 @ 提问，不附带历史记录。'],context:['可选上下文','新配对可随点名附带近期群聊。手动提问可预览和删改。']};
  const note=t=>el('p',t,'agentNote'),title=t=>el('h4',t,'agentTitle');
  const bridge=()=>typeof desktop()?.agent_ask==='function';
  const who=a=>a.owner===me.id?'我':Profile.name(active?.members.find(u=>u.id===a.owner)||{username:'群成员'});
@@ -341,7 +341,7 @@ window.LinkAgents=(()=>{
   try{
    const data=await load();if(!alive())return;
    if(!data.agents.length||data.policy==='off')return center();
-   box.replaceChildren(note('问题会发到群里，自动回复的助理会收到你写的这一条文字。'));
+   box.replaceChildren(note('问题会发到群里，根据群权限和配对设置，助理可能同时收到近期群聊文字。'));
    for(const a of data.agents){
     const b=button('',()=>mention(a),'','agentChoice');b.append(label(a),el('span','@'));box.append(b)
    }
@@ -416,11 +416,13 @@ window.LinkAgents=(()=>{
   if(alive())finish()
  }
 
- function pair(existing,initial){
+ async function pair(existing,initial){
   if(!active||!cloud||!crypto.subtle)return toast('请在公网版打开群聊后配对');
   const {box,alive}=view('连接设置');
+  let policy;try{policy=(await load()).policy}catch{if(alive())box.append(note('无法读取群权限，请重试。'));return}
+  if(!alive())return;
   const previous=existing&&links.get(existing.id);
-  LinkReply.configure(box,existing,previous,async(mode,lengthHint,persistent)=>{
+  LinkReply.configure(box,existing,previous,async(mode,lengthHint,persistent,shareHistory)=>{
    const roster=await load();
    if(!alive())return;
    if(roster.policy==='off')throw Error('群主已关闭 AI 参与');
@@ -430,10 +432,10 @@ window.LinkAgents=(()=>{
     try{if(!await keeper.disconnect(existing.id,previous))throw Error()}
     catch{if(alive())box.replaceChildren(note('本机已暂停，未能确认旧连接已断开。请检查网络后重试。'),button('重试',()=>pair(existing)));return}
    }
-   if(alive())return invite(existing,mode,lengthHint,persistent)
-  },center,initial)
+   if(alive())return invite(existing,mode,lengthHint,persistent,shareHistory)
+  },center,initial,policy==='context')
  }
- async function invite(existing,replyMode,lengthHint,persistent){
+ async function invite(existing,replyMode,lengthHint,persistent,shareHistory){
   if(!active||!cloud||!crypto.subtle)return toast('请在公网版打开群聊后配对');
   const {box,alive}=view('用提示词自动连接');
   const current=scope(),rid=active.id,session=agentSession;
@@ -448,12 +450,13 @@ window.LinkAgents=(()=>{
    const roster=await load();
    if(!alive())return;
    if(roster.policy==='off')throw Error('群主已关闭 AI 参与');
-   registration=await relay('start',{room:rid,replyMode,persistent});
+   registration=await relay('start',{room:rid,replyMode,persistent,shareHistory});
+   shareHistory=shareHistory&&registration.shareHistory===true;
    if(!!registration.persistent!==persistent)throw Error('请更新页面后重新选择连接时长');
    if(!alive())return cancel();
    const {invite,id,expires}=registration,secret=PairWire.create();
    const url=location.origin+'/connect#'+invite+'.'+secret+'.'+replyMode+(persistent?'.keep':'');
-   const prompt=LinkReply.prompt(url,replyMode,lengthHint,persistent);
+   const prompt=LinkReply.prompt(url,replyMode,lengthHint,persistent,shareHistory);
    const automatic=LinkReply.automatic(replyMode);
    const headline=el('div','','agentHero'),statusLine=el('strong',automatic?'已包含自动通信指令':'已设为手动审核'),clock=note('');
    const stage=el('span','01  /  03   ·   一次性邀请','agentStage');
@@ -521,7 +524,7 @@ window.LinkAgents=(()=>{
    },'pairApprove');
    if(persistent)confirmLink.textContent=automatic?'确认长期连接并允许自动回复':'确认长期连接';
    else if(automatic)confirmLink.textContent='确认连接并允许自动回复';
-   step.append(channel,digits,nameField,note((persistent?'长期连接 · ':'临时连接 · ')+LinkReply.label(replyMode)+(active.keyId&&LinkReply.automatic(replyMode)?' · 仅解密本次点名文字交给配对 AI。':'')),confirmLink);
+   step.append(channel,digits,nameField,note((persistent?'长期连接 · ':'临时连接 · ')+LinkReply.label(replyMode)+(automatic?(shareHistory?' · 附带近期群聊文字':' · 仅当前点名')+(active.keyId?' · 解密后交给 AI':''):'')),confirmLink);
    const goBack=button('取消并返回',()=>{if(approving)return;cancel();center()},'pairCancel','agentText');
    const adjust=action('修改设置',async()=>{
     if(!alive()||expected||approving||ended)return;
@@ -529,7 +532,7 @@ window.LinkAgents=(()=>{
     try{
      await relay('cancel',{id});
      ended=true;fallback.value='';
-     if(alive())pair(existing,{replyMode,lengthHint,persistent})
+     if(alive())pair(existing,{replyMode,lengthHint,persistent,shareHistory})
     }finally{if(alive())copy.disabled=false}
    },'pairEdit','agentText');
    const controls=el('div','','rpInviteActions');controls.append(adjust,goBack);
@@ -564,7 +567,7 @@ window.LinkAgents=(()=>{
      }
     }catch{failures++}
    }
-   if(!completed&&!approving&&alive()&&!ended)box.replaceChildren(note('本次申请已过期或被撤销。'),button('重新配对',()=>pair(existing,{replyMode,lengthHint,persistent})))
+   if(!completed&&!approving&&alive()&&!ended)box.replaceChildren(note('本次申请已过期或被撤销。'),button('重新配对',()=>pair(existing,{replyMode,lengthHint,persistent,shareHistory})))
   }catch(e){if(alive())box.replaceChildren(note(e.message),button('返回',center))}
   finally{cancel()}
  }

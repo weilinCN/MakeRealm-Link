@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "MakeRealm Link · 助理唤醒",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "仅在授权的 Link 连接台与指定的现有 AI 会话之间转交点名和对应回复。",
   "incognito": "not_allowed",
   "permissions": [

@@ -117,6 +117,17 @@ class Models(unittest.TestCase):
         self.assertEqual(self.conn.close.call_count, 6)
         self.https.assert_not_called()
 
+    def test_group_context_stays_user_content(self):
+        prompt = '小米：新的发布日期是周二。\n' + '旧讨论。' * 1600 + '\n小李：最终是哪天？'
+        self.replies(TAGS, INFO, OLLAMA)
+        models.make_answer('ollama', MODEL)(prompt)
+        _, body, _ = self.last()
+        system, current = body['messages']
+        self.assertIn('本群上下文', system['content'])
+        self.assertNotIn('周二', system['content'])
+        self.assertEqual(current, {'role': 'user', 'content': prompt})
+        self.assertGreater(body['options']['num_ctx'], len(prompt) + body['options']['num_predict'])
+
     def test_disallowed_alias_never_receives_question(self):
         question = '仅供本机模型处理'
         answer = models.make_answer('ollama', MODEL)
