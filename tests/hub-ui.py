@@ -105,7 +105,7 @@ def do(b):
  p.wait_for_selector('#sqGenerate')
  p.click('#sqGenerate')
  expect(p.locator('#sqText')).to_have_value('想听听大家的构图思路。如果只留一个镜头，你们会把焦点放在哪里？')
- assert p.evaluate("()=>fakeArgs.length===1&&fakeArgs[0].includes('v1.0')&&!fakeArgs[0].includes('海边的长镜头')")
+ assert p.evaluate("()=>fakeArgs.length===1&&fakeArgs[0].includes('v1.1')&&!fakeArgs[0].includes('海边的长镜头')")
  p.click('#sqPreview');shot(p,'preview')
  assert '光影创作室' not in p.locator('#panel').inner_text()
  p.click('#sqPublish');p.wait_for_selector('#sqReply')

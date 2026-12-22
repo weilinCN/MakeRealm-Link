@@ -330,6 +330,7 @@ function catchUp(id,lastId){
     p.through=m.id
    }
    p.delay=0;saveCursor(p);
+   LinkAgents.incoming(rows);
    const last=rows.at(-1);
    if((previews.get(id)?.id||0)<last.id)previews.set(id,last);
    nav();if(active?.id===id)scheduleRead();
@@ -911,7 +912,7 @@ async function receive(m,delta=false){
  if((previews.get(m.roomId)?.id||0)<m.id)previews.set(m.roomId,m);
  if(active?.id!==m.roomId){if(!delta)nav();return}
  if(!delta)nav();if(messages.some(x=>x.id===m.id))return;
- const scroll=(near()&&!LinkWindow.doc().hidden&&!dlg.open&&$('#lookup').hidden&&!['mini','alert'].includes(document.documentElement.dataset.float))||m.user.id===me.id,prev=messages.at(-1);
+ const scroll=(near()&&!LinkWindow.doc().hidden&&!dlg.open&&$('#lookup').hidden&&!['mini','alert'].includes(document.documentElement.dataset.float))||m.user.id===me.id&&!m.autoReply,prev=messages.at(-1);
  const oldTop=scroll&&LinkMotion.enabled()?list.lastElementChild?.getBoundingClientRect().top:null;
  messages.push(m);LinkRecap.queue();
  if(!prev||prev.id>m.id||search.value){messages.sort((a,b)=>a.id-b.id);render()}else appendMessage(m,prev);
@@ -935,7 +936,7 @@ function appendMessage(m,prev){
  const mine=m.user.id===me.id,item=el('article','','item'+(mine?' mine':'')+(m.ai?' ai':'')),body=el('div'),bubble=el('div','','bubble');
  const time=date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false}),info=el('small');
  item.id='msg-'+m.id;
- if(prev&&prev.user.id===m.user.id&&prev.ai===m.ai&&prev.agentId===m.agentId&&!m.mentionId&&m.time-prev.time<120000&&new Date(prev.time).toLocaleDateString()===day){
+ if(prev&&prev.user.id===m.user.id&&prev.ai===m.ai&&prev.agentId===m.agentId&&!m.mentionId&&!m.autoReply&&!prev.autoReply&&m.time-prev.time<120000&&new Date(prev.time).toLocaleDateString()===day){
   item.classList.add('continued');bubble.title=time;
  }
  {
@@ -944,8 +945,8 @@ function appendMessage(m,prev){
   if(mine&&!m.ai){by.textContent=Profile.name(me);by.dataset.author=m.user.id;by.dataset.prefix='';by.className='selfBy'}
   if(m.agentId){
    by.textContent=m.agentName+' · AI';by.removeAttribute('data-author');
-   const owner=el('span',display(m.user)+' 确认','agentOwner');
-   owner.title='由 @'+m.user.username+' 确认发送';
+   const owner=el('span',m.autoReply?'自动回复':display(m.user)+' 确认','agentOwner');
+   owner.title='由 @'+m.user.username+(m.autoReply?' 授权自动回复':' 确认发送');
    info.append(by,owner)
   }else info.append(by)
  }info.append(el('time',time));body.append(info,bubble);

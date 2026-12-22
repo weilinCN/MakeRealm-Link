@@ -2,8 +2,8 @@
 import {createHash,randomBytes} from "node:crypto";
 import {fail,limit} from "./guard.ts";
 
-// Same additive migration as upgrade-2.9.sql. Existing deployments do not need
-// an ALTER on the messages table. A successful warm read has no schema probe.
+// Additive migrations. Existing deployments do not need an ALTER on the
+// messages table. A successful warm read has no schema probe.
 const schema = `
 CREATE TABLE IF NOT EXISTS agent_policy (
   rid INTEGER PRIMARY KEY,
@@ -30,13 +30,18 @@ CREATE TABLE IF NOT EXISTS message_agents (
   PRIMARY KEY (rid,uid,nonce),
   CHECK ((agentId IS NULL) <> (mentionId IS NULL))
 );
+CREATE TABLE IF NOT EXISTS agent_auto_replies (
+  rid INTEGER NOT NULL, uid INTEGER NOT NULL, nonce TEXT NOT NULL,
+  agentId INTEGER NOT NULL, sourceId INTEGER NOT NULL,
+  PRIMARY KEY (rid,uid,nonce), UNIQUE(agentId,sourceId)
+);
 `;
 
 export async function withAgentSchema<T>(db:any, read:()=>Promise<T>):Promise<T> {
   try { return await read(); }
   catch (err) {
     const reason=String(err)+" "+String((err as any)?.cause);
-    if(!/no such table:\s*(?:main\.)?(?:room_agents|message_agents|agent_policy)\b/i.test(reason))throw err;
+    if(!/no such table:\s*(?:main\.)?(?:room_agents|message_agents|agent_policy|agent_auto_replies)\b/i.test(reason))throw err;
     await db.batch(schema.split(";").filter(s=>s.trim()).map(s=>db.prepare(s.trim())));
     return read();
   }
@@ -51,6 +56,37 @@ export const enabled = "NOT EXISTS(SELECT 1 FROM agent_policy WHERE rid=? AND po
 export const denied = "请检查群聊的 AI 权限、成员身份和绑定设备。";
 const access = "EXISTS(SELECT 1 FROM members WHERE rid=? AND uid=?)";
 
+// Shared by the relay and the transaction that authorizes a room post.
+// Keep in sync with the public, account-independent web/protocol.js.
+export const protocol="1.1";
+const pairColumns=[
+  "protocol TEXT",
+  "replyMode TEXT NOT NULL DEFAULT 'manual' CHECK(replyMode IN ('manual','mention','self'))",
+  "floor INTEGER NOT NULL DEFAULT 0",
+  "consumed INTEGER NOT NULL DEFAULT 0",
+  "sourceId INTEGER"
+];
+const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
+  id TEXT PRIMARY KEY, owner INTEGER NOT NULL, session TEXT NOT NULL,
+  rid INTEGER NOT NULL, agent INTEGER, invite TEXT UNIQUE, peer TEXT UNIQUE,
+  code TEXT, expires INTEGER NOT NULL, task TEXT, question TEXT,
+  answer TEXT, deadline INTEGER, seen INTEGER, ${pairColumns.join(",")}
+)`;
+const dbError=(e:unknown)=>String(e)+' '+String((e as any)?.cause);
+export async function ensurePairings(db:any){
+  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId FROM link_pairings LIMIT 1").first()}
+  catch(e){
+    if(dbError(e).includes('no such table')){await db.prepare(pairingSchema).run();return}
+    if(!dbError(e).includes('no such column'))throw e;
+    // Older connections always remain manual. Retry-safe even if an earlier
+    // migration was interrupted or two requests arrived simultaneously.
+    for(const column of pairColumns){
+      try{await db.prepare("ALTER TABLE link_pairings ADD COLUMN "+column).run()}
+      catch(err){if(!dbError(err).includes("duplicate column name"))throw err}
+    }
+  }
+}
+
 async function disableAgents(db:any,rid:number,uid:number,policy:any){
   // Clear active sessions, pending invitations and any draft ciphertext in
   // the same transaction. Re-enabling AI always requires a fresh pairing.
@@ -64,18 +100,14 @@ async function disableAgents(db:any,rid:number,uid:number,policy:any){
     // A room can be switched off before the first relay request. Initialize
     // pairing.ts's table only on that path, then repeat the atomic transaction.
     if(!/no such table:\s*(?:main\.)?link_pairings\b/i.test(String(err)+" "+String((err as any)?.cause)))throw err;
-    await db.prepare(`CREATE TABLE IF NOT EXISTS link_pairings (
-      id TEXT PRIMARY KEY, owner INTEGER NOT NULL, session TEXT NOT NULL,
-      rid INTEGER NOT NULL, agent INTEGER, invite TEXT UNIQUE, peer TEXT UNIQUE,
-      code TEXT, expires INTEGER NOT NULL, task TEXT, question TEXT,
-      answer TEXT, deadline INTEGER, seen INTEGER
-    )`).run();
+    await db.prepare(pairingSchema).run();
     return revoke();
   }
 }
 
 export function agentFields(row:any){
-  if(row.agentId!=null)return {agentId:row.agentId,agentName:row.agentName,agentProvider:row.agentProvider};
+  if(row.agentId!=null)return {agentId:row.agentId,agentName:row.agentName,agentProvider:row.agentProvider,
+    ...(row.autoSource!=null?{autoReply:true}:{})};
   if(row.mentionId!=null)return {mentionId:row.mentionId,mentionName:row.mentionName};
   return {};
 }
@@ -88,17 +120,27 @@ export function actorId(value:any):number|null {
 }
 
 async function roster(db:any,rid:number,uid:number,proof:string){
+  const now=Date.now();
   const {results}=await db.prepare(`SELECT COALESCE(p.policy,'mention') policy,
-    a.id,a.name,a.owner,a.provider,(a.owner=? AND a.device=?) mineHere
+    a.id,a.name,a.owner,a.provider,(a.owner=? AND a.device=?) mineHere,
+    CASE WHEN a.provider='paired' AND COALESCE(p.policy,'mention')<>'off' THEN (
+      SELECT l.replyMode FROM link_pairings l
+        JOIN sessions s ON s.token=l.session AND s.uid=l.owner
+        JOIN members u ON u.uid=l.owner AND u.rid=l.rid
+      WHERE l.agent=a.id AND l.owner=a.owner AND l.rid=a.rid
+        AND l.protocol=? AND l.expires>? AND l.seen>? AND s.expires>? LIMIT 1
+    ) END replyMode
     FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
     LEFT JOIN room_agents a ON a.rid=m.rid
-    WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,rid,uid).all();
+    WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,protocol,now,now-30000,Math.floor(now/1000),rid,uid).all();
   if(!results.length)fail("你不在这个群聊中",403);
   return {policy:results[0].policy,agents:results.filter((a:any)=>a.id!=null)
-    .map(({id,name,owner,provider,mineHere}:any)=>({id,name,owner,provider,mineHere:!!mineHere}))};
+    .map(({id,name,owner,provider,mineHere,replyMode}:any)=>({id,name,owner,provider,mineHere:!!mineHere,
+      ...(replyMode?{replyMode}:{})}))};
 }
 export async function roomAgents(req:Request,db:any,rid:number,uid:number){
   if(!Number.isSafeInteger(rid)||rid<1)fail("群聊编号无效");
+  await ensurePairings(db);
   const current=deviceCookie(req);
   const before=await withAgentSchema(db,()=>roster(db,rid,uid,digest(current,uid,rid)));
   if(req.method==="GET")return Response.json(before);
@@ -148,21 +190,50 @@ export async function roomAgents(req:Request,db:any,rid:number,uid:number){
 // D1 executes these statements and the caller's message INSERT in a single
 // transaction. A conflicting normal send can never acquire attribution, even
 // if it reuses this nonce. Do not depend on cross-statement last_insert_rowid().
+type AutoGrant={pair:string,task:string,source:number,session:string};
 export async function sendTagged(db:any,req:Request,rid:number,uid:number,nonce:string,
-  agentId:number|null,mentionId:number|null,insert:any) {
+  agentId:number|null,mentionId:number|null,insert:any,auto?:AutoGrant) {
   const identity=agentId?"a.id,a.name,a.provider,NULL,NULL":"NULL,NULL,NULL,a.id,a.name";
   const proof=agentId?deviceProof(req,uid,rid):"";
   if(agentId&&!proof)fail(denied,403);
+  if(auto)await ensurePairings(db);
+  const now=Date.now();
+  const grant=auto?`AND a.provider='paired' AND EXISTS(
+    SELECT 1 FROM link_pairings p JOIN sessions s ON s.token=p.session AND s.uid=p.owner
+    WHERE p.id=? AND p.task=? AND p.session=? AND p.agent=a.id AND p.owner=a.owner AND p.rid=a.rid
+      AND s.expires>? AND p.expires>? AND p.deadline>? AND p.protocol=?
+      AND p.replyMode IN ('self','mention') AND p.sourceId=? AND p.answer IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM agent_auto_replies WHERE agentId=p.agent AND sourceId=p.sourceId)
+  )`:"";
   const stamp=db.prepare(`INSERT INTO message_agents
       (rid,uid,nonce,agentId,agentName,agentProvider,mentionId,mentionName)
     SELECT ?,?,?,${identity} FROM room_agents a
     WHERE a.rid=? AND a.id=? AND ${access} AND ${enabled}
     ${agentId?"AND a.owner=? AND a.device=?":""}
+    ${grant}
     AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
-    .bind(rid,uid,nonce,rid,agentId??mentionId,rid,uid,rid,...(agentId?[uid,proof]:[]),rid,uid,nonce);
+    .bind(rid,uid,nonce,rid,agentId??mentionId,rid,uid,rid,...(agentId?[uid,proof]:[]),
+      ...(auto?[auto.pair,auto.task,auto.session,Math.floor(now/1000),now,now,protocol,auto.source]:[]),rid,uid,nonce);
   const clean=db.prepare(`DELETE FROM message_agents WHERE rid=? AND uid=? AND nonce=?
     AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
     .bind(rid,uid,nonce,rid,uid,nonce);
+  if(auto){
+    // Mark only a freshly stamped message. Keep the marker and consume the
+    // grant iff the post succeeded. There is no second write after commit.
+    const mark=db.prepare(`INSERT INTO agent_auto_replies(rid,uid,nonce,agentId,sourceId)
+      SELECT rid,uid,nonce,agentId,? FROM message_agents WHERE rid=? AND uid=? AND nonce=? AND agentId=?
+      AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
+      .bind(auto.source,rid,uid,nonce,agentId,rid,uid,nonce);
+    const unmark=db.prepare(`DELETE FROM agent_auto_replies WHERE rid=? AND uid=? AND nonce=?
+      AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
+      .bind(rid,uid,nonce,rid,uid,nonce);
+    const release=db.prepare(`UPDATE link_pairings SET task=NULL,question=NULL,answer=NULL,deadline=NULL,sourceId=NULL
+      WHERE id=? AND task=? AND EXISTS(SELECT 1 FROM agent_auto_replies
+        WHERE rid=? AND uid=? AND nonce=? AND agentId=? AND sourceId=?)`)
+      .bind(auto.pair,auto.task,rid,uid,nonce,agentId,auto.source);
+    const [tag,,stored]=await db.batch([stamp,mark,insert,clean,unmark,release]);
+    return {tag,stored};
+  }
   const [tag,stored]=await db.batch([stamp,insert,clean]);
   return {tag,stored};
 }

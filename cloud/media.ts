@@ -1,10 +1,12 @@
 /** Cloud message history and authenticated media. All identifiers are scoped to a group. */
 import {actorId,agentFields,denied,deviceProof,enabled,sendTagged,withAgentSchema} from "./agents.ts";
+import {token} from "./rooms.ts";
 const MiB = 1024 * 1024;
 const MAX = 20 * MiB;
-const SELECT = `SELECT m.*,u.username,g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName
+const SELECT = `SELECT m.*,u.username,g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName,r.sourceId autoSource
   FROM messages m JOIN users u ON m.uid=u.id
-  LEFT JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce `;
+  LEFT JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce
+  LEFT JOIN agent_auto_replies r ON r.rid=g.rid AND r.uid=g.uid AND r.nonce=g.nonce AND r.agentId=g.agentId `;
 const MEMBER = "EXISTS(SELECT 1 FROM members WHERE rid=? AND uid=?)";
 
 function fail(error:string, status=400): never {
@@ -97,6 +99,7 @@ async function parse(req:Request,secure:boolean) {
   try {
     if(multipart) {
       const form=await body.formData();
+      if(form.has("autoPair")||form.has("autoTask"))fail("自动回复仅支持文字");
       const item=form.get("file");
       if(!item||typeof item==="string"||form.getAll("file").length!==1) fail("请选择一个附件");
       file=item;
@@ -120,12 +123,19 @@ async function parse(req:Request,secure:boolean) {
   const agentId=actorId(data.agentId),mentionId=actorId(data.mentionId);
   if(agentId&&(mentionId||file))fail("AI 身份只能单独发送文字消息");
   const ai=agentId||[true,"true","1"].includes(data.ai)?1:0;
-  return {text,nonce,reply,ai,file,agentId,mentionId};
+  let auto;
+  if(data.autoPair!==undefined||data.autoTask!==undefined){
+    const valid=(v:any)=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+    if(!valid(data.autoPair)||!valid(data.autoTask)||!agentId||!reply||data.ai!==true||!data.nonce)
+      fail("自动回复需要有效的连接、任务、助理和原始提问");
+    auto={pair:data.autoPair,task:data.autoTask,source:reply,session:await token(req)}
+  }
+  return {text,nonce,reply,ai,file,agentId,mentionId,auto};
 }
 
 async function send(req:Request,env:any,rid:number,uid:number,secure:boolean,off:boolean) {
   const db=env.DB;
-  const {text,nonce,reply,ai,file,agentId,mentionId}=await parse(req,secure);
+  const {text,nonce,reply,ai,file,agentId,mentionId,auto}=await parse(req,secure);
   const tagged=!!(agentId||mentionId);
   if(off&&(ai||tagged))fail("群主已关闭 AI 参与",403);
   if(tagged){
@@ -139,9 +149,9 @@ async function send(req:Request,env:any,rid:number,uid:number,secure:boolean,off
   const type=file?(secure?'application/octet-stream':await mime(file)):null;
   if(reply&&!await db.prepare("SELECT 1 FROM messages WHERE rid=? AND id=?").bind(rid,reply).first()) fail("引用消息不存在");
   const prior=async()=>{
-    const m=await db.prepare(SELECT+"WHERE m.rid=? AND m.uid=? AND m.nonce=? AND "+MEMBER).bind(rid,uid,nonce,rid,uid).first();
+    const m=await withAgentSchema<any>(db,()=>db.prepare(SELECT+"WHERE m.rid=? AND m.uid=? AND m.nonce=? AND "+MEMBER).bind(rid,uid,nonce,rid,uid).first());
     if(m&&(m.name!==name||m.size!==size||m.ai!==ai||m.reply!==reply||m.text!==text||
-        m.agentId!==agentId||m.mentionId!==mentionId)) fail("消息编号冲突",409);
+        m.agentId!==agentId||m.mentionId!==mentionId||!!m.autoSource!==!!auto)) fail("消息编号冲突",409);
     return m;
   };
   const previous=await prior();
@@ -156,7 +166,7 @@ async function send(req:Request,env:any,rid:number,uid:number,secure:boolean,off
     ai?" AND "+enabled:"";
   const stmt=db.prepare("INSERT OR IGNORE INTO messages (rid,uid,text,ai,nonce,ts,reply,path,name,size,mime) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+MEMBER+" AND (SELECT COUNT(*) FROM messages WHERE uid=? AND ts>?)<120"+condition+guard)
     .bind(rid,uid,text,ai,nonce,now,reply,key,name,size,type,rid,uid,uid,now-60000,...quota,...(tagged?[rid,uid,nonce]:ai?[rid]:[]));
-  const {tag,stored:insert}=tagged?await sendTagged(db,req,rid,uid,nonce,agentId,mentionId,stmt):
+  const {tag,stored:insert}=tagged?await sendTagged(db,req,rid,uid,nonce,agentId,mentionId,stmt,auto):
     {tag:null,stored:await stmt.run()};
   // Only discard a blob when D1 confirms the insert did not happen.
   if(!insert.meta.changes&&key) await env.BUCKET.delete(key);
@@ -185,7 +195,7 @@ export async function media(req:Request,env:any,path:string,uid:number):Promise<
   const cursor=query.get(after?"after":"before");
   const pivot=cursor&&cursor!=="0"?id(cursor):(after?0:Number.MAX_SAFE_INTEGER);
   const sort=after?">? ORDER BY m.id ASC":"<? ORDER BY m.id DESC";
-  const {results}=await env.DB.prepare(SELECT+"WHERE m.rid=? AND m.id "+sort+" LIMIT 81").bind(rid,pivot).all();
+  const {results}=await withAgentSchema<any>(env.DB,()=>env.DB.prepare(SELECT+"WHERE m.rid=? AND m.id "+sort+" LIMIT 81").bind(rid,pivot).all());
   const page=results.slice(0,80);
   return Response.json({messages:(after?page:page.reverse()).map(message),more:results.length>80});
 }

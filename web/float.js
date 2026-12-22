@@ -307,7 +307,7 @@ window.FloatLink=(()=>{
    if(state!=='full'&&e.target.closest('#guideReplay'))change('full')
   },true);
   LinkWindow.on('keydown',e=>{
-   if(state==='full'||dlg.open||e.isComposing)return;
+   if(state==='full'||dlg.open||e.isComposing||$('#agentSuggestions:not([hidden])'))return;
    if(e.key==='Escape'&&(state!=='open'||$('#lookup').hidden)&&!e.repeat){
     e.preventDefault();e.stopImmediatePropagation();change(state==='mini'?'full':'mini')
    }else if((e.metaKey||e.ctrlKey)&&['k','f'].includes(e.key.toLowerCase())&&state!=='open')change('open')

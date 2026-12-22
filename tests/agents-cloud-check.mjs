@@ -158,7 +158,7 @@ async function pair(client,op,data,status=200){
   return payload;
 }
 const ended=state=>assert.deepEqual(state,{phase:'ended',expires:0});
-const version="1.0";
+const version="1.1";
 async function link(accept=true){
   const {id,invite}=await pair(b,'start',{room});
   const {pass,code}=await pair(visitor,'claim',{invite});
@@ -279,5 +279,152 @@ await pair(b,'ask',{...ask,id:closed.id,agent});
 await call(b,'logout',{});
 ended(await pair(visitor,'check',{pass:closed.pass}));
 assert.equal(sql.prepare('SELECT count(*) n FROM messages').get().n,draftBase);
-console.log('PASS',requests,'local requests, agent ACLs, migration, history, revocation, one-use pairing and private drafts');
+// Start a fresh rate-limit window and exercise the 2.10 -> 2.12 migration
+// with a real outstanding offer. All relay bodies are opaque local fixtures.
+sql.exec('DELETE FROM limits');
+await call(b,'login',credentials('Bob'));
+await pair(b,'start',{room,replyMode:'always'},400);
+const old=await pair(b,'start',{room});
+sql.exec(`ALTER TABLE link_pairings DROP COLUMN replyMode;
+  ALTER TABLE link_pairings DROP COLUMN floor;
+  ALTER TABLE link_pairings DROP COLUMN consumed;
+  ALTER TABLE link_pairings DROP COLUMN sourceId;
+  DROP TABLE agent_auto_replies;`);
+const legacyClaim=await pair(visitor,'claim',{invite:old.invite});
+assert.equal(legacyClaim.replyMode,'manual');
+const oldApproval={id:old.id,agent,code:legacyClaim.code};
+await pair(b,'approve',{...oldApproval,replyMode:'mention'},409);
+await pair(b,'approve',oldApproval);
+await pair(visitor,'accept',{pass:legacyClaim.pass,version});
+assert.equal((await call(a,messages)).messages[0].text,'old');
+const mention=(client=b,opts={})=>call(client,messages,{text:'只回答这条问题',mentionId:agent,...opts});
+const oldMessage=await mention(a);
+await pair(b,'ask',{id:old.id,agent,sourceId:oldMessage.id,box:question,replyMode:'mention'},403);
+const rosterMode=async()=> (await call(a,agents)).agents.find(t=>t.id===agent).replyMode;
+assert.equal(await rosterMode(),'manual');
+
+async function grant(mode,client=b,rid=room,actor=agent){
+  const {id,invite,replyMode}=await pair(client,'start',{room:rid,replyMode:mode});
+  assert.equal(mode,replyMode);
+  const {pass,code,replyMode:claimed}=await pair(visitor,'claim',{invite});
+  assert.equal(mode,claimed);
+  assert.equal((await pair(visitor,'check',{pass})).replyMode,mode);
+  const approve={id,agent:actor,code};
+  await pair(client,'approve',approve,409);
+  assert.equal((await pair(client,'approve',{...approve,replyMode})).replyMode,mode);
+  await pair(visitor,'accept',{pass,version},409);
+  await pair(visitor,'accept',{pass,version:'1.0',replyMode},409);
+  const consent=await pair(visitor,'accept',{pass,version,replyMode});
+  assert.equal(consent.replyMode,mode);
+  const ready=await pair(client,'status',{id});
+  assert.equal(ready.replyMode,mode);
+  assert.equal(ready.floor,consent.floor);
+  return {id,pass,floor:ready.floor};
+}
+const on=await grant('mention');
+assert.equal(on.floor,oldMessage.id);
+ended(await pair(visitor,'check',{pass:legacyClaim.pass}));
+assert.equal(await rosterMode(),'mention');
+sql.prepare('UPDATE link_pairings SET seen=? WHERE id=?').run(Date.now()-31000,on.id);
+assert.equal(await rosterMode(),undefined);
+await pair(visitor,'check',{pass:on.pass});
+const askFor=(session,m,status=200)=>pair(b,'ask',{id:session.id,agent,sourceId:m.id,box:question},status);
+const visitorReply=(session,task)=>pair(visitor,'answer',{pass:session.pass,task,box:answer});
+const post=(session,task,m)=>({text:'仅针对提问的回复',agentId:agent,replyId:m.id,ai:true,
+  nonce:'response-'+m.id,autoPair:session.id,autoTask:task});
+const wrongAgent=await mention(a,{mentionId:ordinary});
+const oldText=await mention(a);
+sql.prepare('UPDATE messages SET ts=? WHERE id=?').run(Date.now()-91000,oldText.id);
+const attachment=new FormData();
+attachment.set('file',new File(['data'],'opaque.txt'));
+attachment.set('text','hello');attachment.set('mentionId',String(agent));
+for(const invalid of [oldMessage,wrongAgent,oldText,await mention(a,{ai:true}),
+  await call(a,messages,attachment),await call(a,messages,{text:'@配对助手 hello'})]){
+  await askFor(on,invalid,409)
+}
+const manualTask=await pair(b,'ask',{id:on.id,agent,box:question});
+const handoff=await pair(visitor,'check',{pass:on.pass});
+assert.equal(handoff.sourceId,undefined);
+await visitorReply(on,manualTask.task);
+await call(b,messages,post(on,manualTask.task,oldText),403);
+await pair(b,'finish',{id:on.id,task:manualTask.task});
+const firstQuestion=await mention(a);
+assert.equal((await pair(visitor,'accept',{pass:on.pass,version,replyMode:'mention'})).floor,on.floor);
+const {task:automated}=await askFor(on,firstQuestion);
+const packet=post(on,automated,firstQuestion);
+assert.equal((await pair(visitor,'check',{pass:on.pass})).sourceId,firstQuestion.id);
+await askFor(on,firstQuestion,409);
+await call(b,messages,packet,403); // cannot send before an answer
+await visitorReply(on,automated);
+assert.equal((await pair(visitor,'check',{pass:on.pass})).sourceId,firstQuestion.id);
+const reply=await pair(b,'status',{id:on.id,task:automated});
+assert.equal(reply.box,answer);
+assert.equal(reply.sourceId,firstQuestion.id);
+await call(b,messages,{...packet,autoTask:undefined},400);
+await call(b,messages,{...packet,autoTask:'0'.repeat(64)},403);
+await call(b,messages,{...packet,agentId:ordinary},403);
+await call(b,messages,{...packet,replyId:oldMessage.id},403);
+await call({...b2,binding:b.binding},messages,packet,403);
+const posted=await call(b,messages,packet);
+assert.equal(posted.autoReply,true);
+assert.equal(posted.replyId,firstQuestion.id);
+assert.equal(posted.agentId,agent);
+assert.equal((await call(b,messages,packet)).id,posted.id);
+await call(b,messages,{...packet,nonce:'replay'},403);
+await call(b,messages,{...packet,autoPair:undefined,autoTask:undefined},409);
+await askFor(on,firstQuestion,409);
+const past=(await call(a,messages)).messages.at(-1);
+assert.equal(past.autoReply,true);
+assert.equal(past.autoPair,undefined);
+assert.equal(past.autoTask,undefined);
+assert(!JSON.stringify(past).includes(automated));
+assert.equal((await pair(b,'status',{id:on.id})).phase,'ready');
+let turn=posted;
+for(let i=1;i<5;i++){
+  const m=await mention(a,{replyId:turn.id});
+  const t=await askFor(on,m);
+  await visitorReply(on,t.task);
+  turn=await call(b,messages,post(on,t.task,m))
+}
+assert.match((await askFor(on,await mention(a,{replyId:turn.id}),409)).error,/5/);
+// A fresh topic is independent. A different scope requires a new handshake.
+const pending=await mention(a);
+const {task:abandoned}=await askFor(on,pending);
+await visitorReply(on,abandoned);
+const restricted=await grant('self');
+ended(await pair(visitor,'check',{pass:on.pass}));
+await call(b,messages,post(on,abandoned,pending),403);
+assert.equal(await rosterMode(),'self');
+await askFor(restricted,await mention(a),409);
+const own=await mention(b);
+const selfTask=await askFor(restricted,own);
+await visitorReply(restricted,selfTask.task);
+assert.equal((await call(b,messages,post(restricted,selfTask.task,own))).autoReply,true);
+const revoke=await mention(b);
+const revokeTask=await askFor(restricted,revoke);
+await visitorReply(restricted,revokeTask.task);
+beforeBatch=()=>sql.prepare('DELETE FROM link_pairings WHERE id=?').run(restricted.id);
+await call(b,messages,post(restricted,revokeTask.task,revoke),403);
+assert.equal(sql.prepare("SELECT count(*) n FROM agent_auto_replies WHERE sourceId=?").get(revoke.id).n,0);
+assert.equal(sql.prepare("SELECT count(*) n FROM messages WHERE reply=?").get(revoke.id).n,0);
+const suspended=await grant('mention');
+const newer=await mention(a);
+const lastTask=await askFor(suspended,newer);
+await visitorReply(suspended,lastTask.task);
+await call(a,agents,{op:'policy',policy:'off'});
+await call(a,agents,{op:'policy',policy:'mention'});
+ended(await pair(visitor,'check',{pass:suspended.pass}));
+await call(b,messages,post(suspended,lastTask.task,newer),403);
+assert.equal(await rosterMode(),undefined);
+const sealedActor=(await call(a,sas,pairedJoin)).joinedId;
+const privateLink=await grant('self',a,secure,sealedActor);
+const ciphertext=await call(a,sms,{text:sealed,mentionId:sealedActor});
+const inSecret=await pair(a,'ask',{id:privateLink.id,agent:sealedActor,sourceId:ciphertext.id,box:question});
+await visitorReply(privateLink,inSecret.task);
+const privatePost={...post(privateLink,inSecret.task,ciphertext),agentId:sealedActor};
+await call(a,sms,privatePost,400);
+const privateReply=await call(a,sms,{...privatePost,text:sealed});
+assert.equal(privateReply.autoReply,true);
+assert.equal(privateReply.text,sealed);
+console.log('PASS',requests,'local requests, agent ACLs, migration, revocation, manual and scoped automatic replies, five-turn limit, encrypted rooms');
 sql.close();

@@ -4,9 +4,9 @@ window.PairWire=(()=>{
  const random=n=>crypto.getRandomValues(new Uint8Array(n));
  function create(){return Array.from(random(32),v=>v.toString(16).padStart(2,'0')).join('')}
  function open(){
-  const m=/^#([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(location.hash);
+  const m=/^#([a-f0-9]{64})\.([a-f0-9]{64})(?:\.(manual|mention|self))?$/.exec(location.hash);
   if(location.hash)history.replaceState(null,'',location.pathname);
-  return m?{invite:m[1],secret:m[2]}:null
+  return m?{invite:m[1],secret:m[2],replyMode:m[3]||'manual'}:null
  }
  async function key(secret,usage){
   if(!/^[a-f0-9]{64}$/.test(secret))throw Error('配对信息已过期');

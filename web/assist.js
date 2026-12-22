@@ -83,13 +83,13 @@ window.Assist=(()=>{
   const native=bridge();
   const ownerName=Profile.name(me);
   const hero=identity(ownerName+' 的个人助理',native?
-   '用本机 Codex，或配对另一台设备上的 AI。每次起草由你发起。':
-   '配对你的 AI，或手动复制提示词。草稿始终由你审核发送。');
+   '用本机 Codex，或配对另一台设备上的 AI。本机调用需逐次确认。':
+   '连接时可选择让 AI 在被 @ 时回复，也可以只起草。');
   const manage=centerButton(alive);
   const pair=pairButton(alive);
   const options=el('div','','assistButtons assistConnect');
   options.append(pair,manage);
-  const pairingInfo=el('p',!cloud?'提示词配对需要连接公网版。':active?'配对仅用于按需起草，助理不会自动在群里发言。':'先打开一个群聊，再回来配对本群的 AI。','assistHint');
+  const pairingInfo=el('p',!cloud?'提示词配对需要连接公网版。':active?'先选谁能 @ 助理，再生成连接提示词。随时可以断开，改规则需重连。':'先打开一个群聊，再回来配对本群的 AI。','assistHint');
   sheet.append(hero.header,options,pairingInfo);
   const done=button(typeof onReturn==='function'?'返回':'完成',finish,'assistDone','secondary');
   const hint=el('p',native?'本机 Codex 无需另填 API 密钥。生成可能消耗模型额度。':'ChatGPT 登录仅验证身份，不授权读取群聊。','assistHint');
@@ -497,7 +497,7 @@ window.Assist=(()=>{
    issuer=null;allow.checked=false;delete run.dataset.ready;
    sheet.querySelector('.assistFallback')?.remove();report(status,'');
    if(web){
-    if(offerPair)hero.update('连接你的 AI','配对后按次提问，也可以在下方手动复制提示词。');
+    if(offerPair)hero.update('连接你的 AI','配对前可设置 @ 时自动回复，也可以在下方手动起草。');
     else hero.update('手动协作','复制提示词，在 ChatGPT 起草后粘贴回复。');
     actions.replaceChildren(copy,launchLink());
    }else{

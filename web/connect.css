@@ -45,12 +45,22 @@ h1,h2,p,ul{margin:0}p{color:var(--secondary);font-size:.945rem}
 .mark svg{width:62%;filter:drop-shadow(0 1px 2px #141c4b29)}
 h1{font-size:clamp(1.28rem,3.3vw,1.68rem);font-weight:630;letter-spacing:-.028em;line-height:1.28;text-wrap:balance}
 .intro p{margin-top:10px;text-wrap:pretty}
-.rules{list-style:none;margin:23px 0;padding:3px 15px;border-radius:21px;background:var(--tile);border:1px solid var(--edge)}
-.rules li{display:flex;gap:12px;padding:14px 0}
-.rules li+li{border-top:1px solid var(--line)}
-.rules svg{width:21px;flex:none;align-self:start;margin-top:2px;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
-.rules strong,h2,label{font-weight:600;font-size:1rem}
-.rules p{font-size:.89rem;margin-top:2px}
+.rules{
+ margin:23px 0;padding:18px 20px;border-radius:21px;border:1px solid var(--edge);
+ background:linear-gradient(125deg,#9eb8ee16,transparent 72%),var(--tile)
+}
+.scopeLabel,#scopeLine{font-size:.825rem;font-weight:550;color:var(--accent)}
+.scopeLabel{display:flex;align-items:center;gap:6px;letter-spacing:.025em}
+.scopeLabel svg{width:16px;flex:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none}
+h2,label{font-weight:600;font-size:1rem}
+#modeTitle{margin:8px 0 5px;font-size:1.13rem;letter-spacing:-.018em;text-wrap:pretty}
+.rules p{font-size:.89rem;line-height:1.7;text-wrap:pretty}
+#modeChange{font-size:.82rem;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#scopeLine{display:inline-block;margin-top:12px;padding:4px 11px;background:var(--tile);border:1px solid var(--edge);border-radius:15px}
+#delivery{
+ font-size:.897rem;line-height:1.53;margin:0 0 15px;padding:2px 12px;
+ border-inline-start:3px solid var(--accent);color:var(--accent);font-weight:550;text-wrap:pretty
+}
 button,textarea{font:inherit;color:inherit}
 button{
  cursor:pointer;min-height:44px;font-weight:560;color:var(--accent);border:0;border-radius:24px;
@@ -106,8 +116,10 @@ textarea::placeholder{color:var(--secondary)}
  .sheet{padding:21px 17px;border-radius:25px}
  .head{gap:12px}
  .mark{width:56px;height:56px}
- .rules{padding:0 12px;margin-block:17px}
- .rules li{padding-block:12px}
+ .rules{padding:14px 15px;margin-block:17px}
+ #modeTitle{font-size:1.045rem}
+ #modeChange{margin-top:9px;padding-top:8px}
+ .rules p{line-height:1.58}
  header{padding-top:max(14px,env(safe-area-inset-top))}
  .brand{font-size:1.12rem}
  main{padding-block:16px max(18px,env(safe-area-inset-bottom))}
@@ -171,6 +183,14 @@ textarea::placeholder{color:var(--secondary)}
  #protocolTitle{font-size:.96rem}
  .decide{grid-template-columns:1fr 1.25fr;gap:7px}
  .decide button{font-size:.865rem;padding:8px 5px}
+}
+@media(max-width:375px){
+ header{gap:8px;padding-inline:14px}
+ .visitor{font-size:.8rem}
+ .sheet:has(#protocol:not([hidden]),#question:not([hidden])) .mark{display:none}
+ footer{flex-wrap:wrap}
+ .decide{grid-template-columns:1fr 1.35fr}
+ #scopeLine{font-size:.79rem}
 }
 @media(prefers-reduced-motion:no-preference){
  .sheet:has(#protocol:not([hidden])) .head,#protocol,#protocolRules li{animation:appear .32s cubic-bezier(.2,.75,.22,1) backwards}
