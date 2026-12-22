@@ -1,6 +1,7 @@
 /** Independent MakeRealm accounts and private rooms. All SQL values are bound. */
 import {timingSafeEqual} from "node:crypto";
 import {Buffer} from "node:buffer";
+import {roomAgents,withAgentSchema} from "./agents.ts";
 import {changeTotp,fail,factorVersion,features,limit,resetEmailProof,revokeDevice,securityInfo,
   sessionDevice,sha,startEmail,verifyEmail,verifyTotp} from "./guard.ts";
 export {limit,sha};
@@ -335,6 +336,8 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
   if(req.method==="GET" && path==="/api/features") return Response.json(features(env));
   if(req.method==="GET" && path==="/api/account") return securityInfo(env,await auth(req,env),await token(req));
   if(req.method==="GET" && path==="/api/me") return snapshot(db,await auth(req,env));
+  const agents=/^\/api\/rooms\/(\d+)\/agents$/.exec(path);
+  if(agents)return roomAgents(req,db,Number(agents[1]),await auth(req,env));
   const image=/^\/api\/portraits\/([1-9]\d{0,15})\/[0-9a-f]{32}\.jpg$/.exec(path);
   if(req.method==="GET"&&image) {
     const uid=await auth(req,env);
@@ -434,15 +437,17 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
     const target = op==="leave" ? uid : d.userId;
     if(!Number.isSafeInteger(target) || target<1 || (op==="remove" && target===uid)) fail("请选择其他群成员");
     // Both owner transfer and removal must succeed in the same D1 transaction.
-    const [updated] = await db.batch([
+    const [updated] = await withAgentSchema<any>(db,()=>db.batch([
       db.prepare(`UPDATE rooms SET invite=?,owner=CASE WHEN owner=? THEN
         (SELECT uid FROM members WHERE rid=? AND uid<>? ORDER BY rowid LIMIT 1) ELSE owner END
         WHERE id=? AND (owner=? OR ?=?) AND EXISTS(SELECT 1 FROM members WHERE rid=? AND uid=?)
         AND EXISTS(SELECT 1 FROM members WHERE rid=? AND uid<>?) RETURNING id`)
         .bind(fresh,target,rid,target,rid,uid,target,uid,rid,target,rid,target),
       db.prepare("DELETE FROM members WHERE rid=? AND uid=? AND EXISTS(SELECT 1 FROM rooms WHERE id=? AND invite=?)")
+        .bind(rid,target,rid,fresh),
+      db.prepare("DELETE FROM room_agents WHERE rid=? AND owner=? AND EXISTS(SELECT 1 FROM rooms WHERE id=? AND invite=?)")
         .bind(rid,target,rid,fresh)
-    ]);
+    ]));
     if(!updated.results.length) fail(op==="leave"?"请至少保留一名群成员":"仅群主可移除当前群成员",403);
   }
   return snapshot(db,uid);

@@ -1,7 +1,10 @@
 /** Cloud message history and authenticated media. All identifiers are scoped to a group. */
+import {actorId,agentFields,denied,deviceProof,enabled,sendTagged,withAgentSchema} from "./agents.ts";
 const MiB = 1024 * 1024;
 const MAX = 20 * MiB;
-const SELECT = "SELECT m.*,u.username FROM messages m JOIN users u ON m.uid=u.id ";
+const SELECT = `SELECT m.*,u.username,g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName
+  FROM messages m JOIN users u ON m.uid=u.id
+  LEFT JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce `;
 const MEMBER = "EXISTS(SELECT 1 FROM members WHERE rid=? AND uid=?)";
 
 function fail(error:string, status=400): never {
@@ -13,7 +16,7 @@ function id(value:unknown) {
   return n;
 }
 function message(m:any) {
-  return {id:m.id, roomId:m.rid, user:{id:m.uid,username:m.username}, ai:!!m.ai, text:m.text,
+  return {id:m.id, roomId:m.rid, user:{id:m.uid,username:m.username}, ai:!!m.ai, text:m.text,...agentFields(m),
     nonce:m.nonce, replyId:m.reply, time:m.ts, file:m.path ? {
       name:m.name,size:m.size,mime:m.mime,url:"/api/files/"+m.id
     }:null};
@@ -97,7 +100,8 @@ async function parse(req:Request,secure:boolean) {
       const item=form.get("file");
       if(!item||typeof item==="string"||form.getAll("file").length!==1) fail("请选择一个附件");
       file=item;
-      data={text:form.get("text")??"",nonce:form.get("nonce"),replyId:form.get("replyId"),ai:form.get("ai")};
+      data={text:form.get("text")??"",nonce:form.get("nonce"),replyId:form.get("replyId"),ai:form.get("ai"),
+        agentId:form.get("agentId"),mentionId:form.get("mentionId")};
     } else data=await body.json();
   } catch(e) {
     if(e instanceof Response) throw e;
@@ -113,20 +117,31 @@ async function parse(req:Request,secure:boolean) {
   const nonce=data.nonce||crypto.randomUUID();
   if(typeof nonce!=="string"||!/^[-\w.]{1,100}$/.test(nonce)) fail("消息编号无效");
   const reply=data.replyId?id(data.replyId):null;
-  const ai=[true,"true","1"].includes(data.ai)?1:0;
-  return {text,nonce,reply,ai,file};
+  const agentId=actorId(data.agentId),mentionId=actorId(data.mentionId);
+  if(agentId&&(mentionId||file))fail("AI 身份只能单独发送文字消息");
+  const ai=agentId||[true,"true","1"].includes(data.ai)?1:0;
+  return {text,nonce,reply,ai,file,agentId,mentionId};
 }
 
-async function send(req:Request,env:any,rid:number,uid:number,secure:boolean) {
+async function send(req:Request,env:any,rid:number,uid:number,secure:boolean,off:boolean) {
   const db=env.DB;
-  const {text,nonce,reply,ai,file}=await parse(req,secure);
+  const {text,nonce,reply,ai,file,agentId,mentionId}=await parse(req,secure);
+  const tagged=!!(agentId||mentionId);
+  if(off&&(ai||tagged))fail("群主已关闭 AI 参与",403);
+  if(tagged){
+    const proof=agentId?deviceProof(req,uid,rid):"";
+    const actor=await db.prepare("SELECT 1 FROM room_agents WHERE rid=? AND id=?"+
+      (agentId?" AND owner=? AND device=?":"")).bind(rid,agentId??mentionId,...(agentId?[uid,proof]:[])).first();
+    if(!actor)fail(denied,403);
+  }
   const size=file?.size??null;
   const name=file?(Array.from(file.name.split(/[\\/]/).pop()!.replace(/[\p{Cc}\p{Cf}]/gu,"").trim()).slice(0,180).join("")||"附件"):null;
   const type=file?(secure?'application/octet-stream':await mime(file)):null;
   if(reply&&!await db.prepare("SELECT 1 FROM messages WHERE rid=? AND id=?").bind(rid,reply).first()) fail("引用消息不存在");
   const prior=async()=>{
     const m=await db.prepare(SELECT+"WHERE m.rid=? AND m.uid=? AND m.nonce=? AND "+MEMBER).bind(rid,uid,nonce,rid,uid).first();
-    if(m&&(m.name!==name||m.size!==size||m.ai!==ai||m.reply!==reply||m.text!==text)) fail("消息编号冲突",409);
+    if(m&&(m.name!==name||m.size!==size||m.ai!==ai||m.reply!==reply||m.text!==text||
+        m.agentId!==agentId||m.mentionId!==mentionId)) fail("消息编号冲突",409);
     return m;
   };
   const previous=await prior();
@@ -137,12 +152,17 @@ async function send(req:Request,env:any,rid:number,uid:number,secure:boolean) {
   // Recheck membership, quotas, and send rate in the same statement as the write.
   const condition=file?" AND (SELECT COALESCE(SUM(size),0) FROM messages)<=? AND (SELECT COALESCE(SUM(size),0) FROM messages WHERE uid=?)<=?":"";
   const quota=size?[1024*MiB-size,uid,128*MiB-size]:[];
-  const insert=await db.prepare("INSERT OR IGNORE INTO messages (rid,uid,text,ai,nonce,ts,reply,path,name,size,mime) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+MEMBER+" AND (SELECT COUNT(*) FROM messages WHERE uid=? AND ts>?)<120"+condition)
-    .bind(rid,uid,text,ai,nonce,now,reply,key,name,size,type,rid,uid,uid,now-60000,...quota).run();
+  const guard=tagged?" AND EXISTS(SELECT 1 FROM message_agents WHERE rid=? AND uid=? AND nonce=?)":
+    ai?" AND "+enabled:"";
+  const stmt=db.prepare("INSERT OR IGNORE INTO messages (rid,uid,text,ai,nonce,ts,reply,path,name,size,mime) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE "+MEMBER+" AND (SELECT COUNT(*) FROM messages WHERE uid=? AND ts>?)<120"+condition+guard)
+    .bind(rid,uid,text,ai,nonce,now,reply,key,name,size,type,rid,uid,uid,now-60000,...quota,...(tagged?[rid,uid,nonce]:ai?[rid]:[]));
+  const {tag,stored:insert}=tagged?await sendTagged(db,req,rid,uid,nonce,agentId,mentionId,stmt):
+    {tag:null,stored:await stmt.run()};
   // Only discard a blob when D1 confirms the insert did not happen.
   if(!insert.meta.changes&&key) await env.BUCKET.delete(key);
   const result=await prior();
   if(!result) {
+    if(tag&&!tag.meta.changes)fail(denied,403);
     if(!await db.prepare("SELECT 1 FROM members WHERE rid=? AND uid=?").bind(rid,uid).first()) fail("无权访问",403);
     fail(file?"发送过快或存储已满，每人 128 MiB，服务共 1 GiB":"发送过快，稍后再试",429);
   }
@@ -155,9 +175,10 @@ export async function media(req:Request,env:any,path:string,uid:number):Promise<
   const room=/^\/api\/rooms\/(\d+)\/messages$/.exec(path);
   if(!room) fail("未知接口",404);
   const rid=id(room[1]);
-  const rights=await env.DB.prepare("SELECT r.key_id FROM members s JOIN rooms r ON r.id=s.rid WHERE s.rid=? AND s.uid=?").bind(rid,uid).first();
+  const rights=await withAgentSchema<any>(env.DB,()=>env.DB.prepare(
+    "SELECT r.key_id,p.policy FROM members s JOIN rooms r ON r.id=s.rid LEFT JOIN agent_policy p ON p.rid=s.rid WHERE s.rid=? AND s.uid=?").bind(rid,uid).first());
   if(!rights) fail("无权访问",403);
-  if(req.method==="POST") return send(req,env,rid,uid,!!rights.key_id);
+  if(req.method==="POST") return send(req,env,rid,uid,!!rights.key_id,rights.policy==="off");
   if(req.method!=="GET") fail("方法不支持",405);
   const query=new URL(req.url).searchParams;
   const after=query.has("after");

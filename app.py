@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import webview
 from aiohttp import web
-import engine
+import agent_bridge
 import server
 
 HOME = Path(os.environ['LOCALAPPDATA']) / 'MakeRealmLink' / 'Realtime'
@@ -388,20 +388,19 @@ class Desktop:
         finally:
             self._busy.release()
 
+    def agent_status(self, uid):
+        return agent_bridge.status(window, self.home, HOME, uid)
+
+    def agent_configure(self, uid, provider):
+        return agent_bridge.configure(window, self.home, HOME, uid, provider, self._busy, stop)
+
+    def agent_ask(self, uid, provider, prompt):
+        return agent_bridge.ask(window, self.home, HOME, uid, provider, prompt, self._busy, stop)
+
     def ask(self, prompt):
-        if not isinstance(prompt, str) or not 0 < len(prompt) <= 8000:
-            raise ValueError('请缩短文字后重试')
-        if not self._busy.acquire(False):
-            raise RuntimeError('正在处理上一个请求')
-        try:
-            if not window.get_current_url().startswith(self.home + '/'):
-                raise RuntimeError('请返回可信服务')
-            if not alert('允许本次使用 Codex 生成草稿？\n\n将提交给已登录模型的文字共 %d 字，开头如下\n\n%s\n\n生成后由你审核发送。' % (len(prompt), prompt[:240]), True):
-                return ''
-            chunks = [dict(author='讨论', text=prompt[i:i+1800]) for i in range(0, len(prompt), 1800)]
-            return engine.generate('群聊助理', '根据讨论撰写一条回复', chunks, stop)
-        finally:
-            self._busy.release()
+        # Older web clients still require a current signed-in account and
+        # confirmation of the complete text in a separate native window.
+        return agent_bridge.ask(window, self.home, HOME, None, 'codex', prompt, self._busy, stop, legacy=True)
 
 
 async def serve(ready, errors, mock=None):

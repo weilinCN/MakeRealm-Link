@@ -1,0 +1,47 @@
+
+/* The console stays inside Link's existing glass surface and colour system. */
+dialog:has(.agentSheet){width:min(448px,94vw);color:var(--fg)}
+.agentSheet,.agentVerify{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.agentSheet button{font-size:14px;font-weight:550;transition:background .18s,color .18s,transform .22s var(--ease)}
+.agentSheet .primary,.agentSheet .secondary{min-height:44px;padding:11px 14px}
+.agentSheet :is(input,select,textarea){width:100%;min-height:43px;padding:10px 13px;border:1px solid var(--line);border-radius:13px;background:var(--chip);font:inherit;color:var(--fg)}
+.agentSheet select option{background:Canvas;color:CanvasText}
+.agentSheet label input{display:block;margin-top:6px}
+.agentSheet a,.agentText{color:var(--fg);text-underline-offset:3px}
+.agentSheet a:hover,.agentText:enabled:hover{color:var(--muted)}
+.agentHero{position:relative;isolation:isolate;overflow:hidden;padding:22px 18px 19px;border-radius:19px;box-shadow:inset 0 0 0 1px var(--edge);background:var(--chip);display:grid;justify-items:center;text-align:center;gap:6px}
+.agentHero:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.63;background:radial-gradient(100% 125% at 0% 110%,#efa37e35,transparent 75%),radial-gradient(94% 100% at 35% 103%,#ac8af148,transparent 81%),radial-gradient(90% 143% at 92% 97%,#68d2ed54,transparent 88%),linear-gradient(127deg,#ffffff17,transparent);transition:transform 1s var(--ease)}
+.agentHero:hover:before{transform:scale(1.22) translateX(3%)}
+.agentHero strong{font-weight:625;letter-spacing:-.04em;font-size:20px;overflow-wrap:anywhere}
+.agentMark,.agentBadge{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#fff4,#ffffff08),var(--chip);box-shadow:0 3px 14px #17263c0c,inset 0 0 0 1px var(--edge);flex:none}
+.agentMark svg{width:23px;height:23px;fill:currentColor}
+.agentMark{margin-bottom:3px}
+.agentTitle{margin:5px 0 0;font-weight:600;font-size:14px}
+.agentNote{margin:0;font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
+.agentHero .agentNote{color:inherit;opacity:.8;font-variant-numeric:tabular-nums}
+.agentMember,.agentChoice,#agentPair{display:flex;align-items:center;gap:9px;min-width:0}
+#agentPair{justify-content:center}
+#agentPair span{display:flex}
+#agentPair svg{width:17px}
+.agentChoice{width:100%;border-radius:14px;padding:10px 12px;background:var(--chip);text-align:left;justify-content:space-between}
+.agentChoice:enabled:hover{box-shadow:inset 0 0 0 1px var(--line)}
+.agentBy{display:grid;min-width:0;flex:1;gap:2px}
+.agentBy b{font-size:14px;overflow-wrap:anywhere}
+.agentBy p{font-size:12px}
+.agentText{padding:6px 3px;white-space:nowrap}
+.agentModes{display:grid;grid-template-columns:1fr 1fr 1.25fr;background:var(--chip);padding:4px;border-radius:13px}
+.agentModes button{padding:8px 2px;white-space:nowrap;font-size:13px;border-radius:10px;color:var(--muted)}
+.agentModes button:disabled{opacity:1}
+.agentModes [aria-pressed=true]{box-shadow:0 2px 7px #15294512,inset 0 0 0 1px var(--edge);background:var(--panel);color:var(--fg)}
+.agentSheet #pairCode{font-size:24px;text-align:center;font-weight:580;letter-spacing:.26em;font-variant-numeric:tabular-nums}
+#panel .agentSheet #pairPrompt{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+#composer #callAgent{font:500 18px/1 -apple-system,"Segoe UI",sans-serif;text-align:center}
+#agentLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .bubble .agentCallout{display:inline-block;max-width:100%;padding:2px 7px;font:inherit;font-weight:550;margin:0 7px 2px 0;background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;border-radius:9px;overflow-wrap:anywhere;text-align:left}
+.agentCallout:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:390px){
+ .agentMember{gap:6px}.agentBadge{display:none}.agentSheet .agentText{font-size:13px}
+ .agentHero{padding:16px 10px}.agentHero strong{font-size:18px}
+ .agentSheet .agentModes button{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.agentHero:before,.agentSheet button{transition:none}.agentHero:hover:before{transform:none}}

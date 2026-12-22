@@ -1,0 +1,125 @@
+/* Deliberately independent of the account and chat styles. */
+:root{
+ color-scheme:light dark;
+ --ink:#17243c;--secondary:#3d4b65;--accent:#213d67;--text:#fff;--line:#41547630;
+ --surface:#f7f9ff;--mist:#f4f8ffcb;--tile:#ffffff63;--edge:#ffffffe8;
+ --alert:#a23036;--shadow:#15203b42;--focus:#1c62b8
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+ min-height:100vh;min-height:100dvh;margin:0;display:grid;grid-template-rows:auto 1fr;color:var(--ink);
+ font:1rem/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI Variable","PingFang SC","Microsoft YaHei",sans-serif;
+ background:#253752;isolation:isolate
+}
+body::before{
+ content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background:linear-gradient(154deg,#101a3f40,#17204113 45%,#101a3638),url('/prism.webp') center / cover no-repeat
+}
+header,.brand,.line,footer,.head{display:flex;align-items:center}
+header{
+ padding:max(22px,env(safe-area-inset-top)) clamp(18px,3vw,52px) 0;gap:12px;justify-content:space-between;
+ color:white;text-shadow:0 1px 8px #13223552
+}
+.brand{gap:8px;font-size:1.27rem;letter-spacing:-.04em;font-weight:620}
+.brand b{font-weight:370}
+.visitor{font-size:.875rem;letter-spacing:.06em}
+main{
+ width:100%;display:grid;justify-items:center;align-content:center;min-width:0;
+ padding:24px 14px max(34px,7.2dvh,env(safe-area-inset-bottom))
+}
+.sheet{
+ width:min(100%,472px);min-width:0;padding:clamp(20px,3vw,32px);border:1px solid var(--edge);
+ background:var(--surface);border-radius:32px;box-shadow:inset 0 1px 1px var(--edge),0 27px 64px -20px var(--shadow)
+}
+@supports (backdrop-filter:blur(1px)){
+ .sheet{background:linear-gradient(152deg,var(--tile),transparent 56%),var(--mist);backdrop-filter:blur(38px) saturate(1.14)}
+}
+h1,h2,p,ul{margin:0}p{color:var(--secondary);font-size:.945rem}
+.head{flex-direction:column;text-align:center;gap:16px}
+.mark{
+ flex:none;width:72px;height:72px;border-radius:34%;display:grid;place-items:center;
+ color:#fff;background:linear-gradient(146deg,#fff5,#eceaff10 47%,#ffffff24),url('/prism.webp') 45% 65%/230% auto,#39476e;
+ box-shadow:inset 0 1px 1px #fffe,inset 0 0 2px #fffffff0,0 6px 15px -6px #23356566
+}
+.mark svg{width:62%;filter:drop-shadow(0 1px 2px #141c4b29)}
+h1{font-size:clamp(1.28rem,3.3vw,1.68rem);font-weight:630;letter-spacing:-.028em;line-height:1.28;text-wrap:balance}
+.intro p{margin-top:10px;text-wrap:pretty}
+.rules{list-style:none;margin:23px 0;padding:3px 15px;border-radius:21px;background:var(--tile);border:1px solid var(--edge)}
+.rules li{display:flex;gap:12px;padding:14px 0}
+.rules li+li{border-top:1px solid var(--line)}
+.rules svg{width:21px;flex:none;align-self:start;margin-top:2px;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.rules strong,h2,label{font-weight:600;font-size:1rem}
+.rules p{font-size:.89rem;margin-top:2px}
+button,textarea{font:inherit;color:inherit}
+button{
+ cursor:pointer;min-height:44px;font-weight:560;color:var(--accent);border:0;border-radius:24px;
+ padding:8px 14px;background:var(--tile);transition:background-color .16s,transform .2s
+}
+button:enabled:hover{background-color:var(--surface)}
+button.primary{
+ display:block;width:100%;min-height:48px;color:var(--text);background:linear-gradient(156deg,#fff1,transparent),var(--accent);
+ box-shadow:inset 0 1px 1px #ffffff52,0 3px 11px #11224012
+}
+button.primary:enabled:hover{background-color:color-mix(in srgb,var(--accent),var(--ink) 35%)}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#privacy{
+ max-width:100%;font-size:.875rem;color:white;background:#15254182;backdrop-filter:blur(20px);
+ padding:7px 15px;text-align:center;border-radius:20px;margin-top:19px
+}
+#waiting{text-align:center;margin-top:22px}
+#code{
+ user-select:all;display:block;text-indent:.23em;font-variant-numeric:tabular-nums;font-size:clamp(1.85rem,8vw,2.6rem);
+ font-weight:590;letter-spacing:.23em;padding-block:12px;background:var(--tile);border-radius:21px;
+ border:1px solid var(--edge);margin-bottom:14px
+}
+#waiting p,.hint,#count,footer,#notice{font-size:.875rem}
+#notice{margin-top:16px;color:var(--accent);text-align:center}
+#notice.error,#count.error{color:var(--alert)}
+footer{gap:7px;margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
+#timeLeft{margin-right:auto;color:var(--secondary);font-variant-numeric:tabular-nums}
+#stop{color:var(--alert)}
+.sheet:has(#question:not([hidden])){width:min(100%,620px)}
+.sheet:has(#question:not([hidden])) .head{flex-direction:row;text-align:start;gap:12px;margin-bottom:20px}
+.sheet:has(#question:not([hidden])) .intro p{margin-top:4px;font-size:.89rem}
+.sheet:has(#question:not([hidden])) .mark{width:52px;height:52px}
+#material,textarea{
+ display:block;width:100%;margin:8px 0;min-width:0;padding:12px 15px;border-radius:17px;
+ border:1px solid var(--line);background:var(--tile);white-space:pre-wrap;overflow-wrap:anywhere;
+ overflow:auto;scrollbar-width:thin;line-height:1.58
+}
+#material{max-height:min(24dvh,204px);unicode-bidi:plaintext}
+textarea{resize:vertical;min-height:108px;max-height:55dvh;background:var(--surface);margin-bottom:16px}
+textarea::placeholder{color:var(--secondary)}
+.line{justify-content:space-between;margin-top:16px;gap:5px}
+#count{color:var(--secondary);font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:dark){
+ :root{
+  --ink:#f2f5ff;--secondary:#c2cbde;--accent:#d4e5ff;--text:#14223b;--line:#d1e0ff31;
+  --surface:#18233a;--mist:#101930d6;--tile:#d0ddff12;--edge:#d1dfff2b;
+  --alert:#ffadb2;--shadow:#09152a80;--focus:#91bdff
+ }
+ body::before{filter:brightness(.69)}
+}
+@media(max-width:480px),(max-height:650px){
+ .sheet{padding:21px 17px;border-radius:25px}
+ .head{gap:12px}
+ .mark{width:56px;height:56px}
+ .rules{padding:0 12px;margin-block:17px}
+ .rules li{padding-block:12px}
+ header{padding-top:max(14px,env(safe-area-inset-top))}
+ .brand{font-size:1.12rem}
+ main{padding-block:16px max(18px,env(safe-area-inset-bottom))}
+ #privacy{font-size:.8rem;padding-inline:10px;margin-top:13px}
+ footer button{padding-inline:10px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .sheet,.sheet #waiting,.sheet #question{animation:appear .28s cubic-bezier(.22,.72,.21,1)}
+ @keyframes appear{from{opacity:.14;transform:translateY(7px)}}
+ button:enabled:active{transform:scale(.98)}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ .sheet,#material{backdrop-filter:none;background:var(--surface)}
+ .rules,textarea,button{border:1px solid currentColor}
+}

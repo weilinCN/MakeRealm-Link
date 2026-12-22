@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><link rel="icon" href="/link.svg"><title>MakeRealm Link</title><link rel="preload" href="/prism.webp" as="image">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chat.css"><link rel="stylesheet" href="/profile.css"><link rel="stylesheet" href="/assist.css"><link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/thread.css"><link rel="stylesheet" href="/float.css"><link rel="stylesheet" href="/liquid.css"><link rel="stylesheet" href="/continuity.css"><link rel="stylesheet" href="/interaction.css"><script defer src="/motion.js"></script><script defer src="/vault.js"></script><script defer src="/passkeys.js"></script><script defer src="/security.js"></script><script defer src="/profile.js"></script><script defer src="/assist.js"></script><script defer src="/prism.js"></script><script defer src="/design.js"></script><script defer src="/thread.js"></script><script defer src="/float.js"></script><script defer src="/reading.js"></script><script defer src="/app.js"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chat.css"><link rel="stylesheet" href="/profile.css"><link rel="stylesheet" href="/assist.css"><link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/thread.css"><link rel="stylesheet" href="/float.css"><link rel="stylesheet" href="/liquid.css"><link rel="stylesheet" href="/continuity.css"><link rel="stylesheet" href="/interaction.css"><link rel="stylesheet" href="/agents.css"><script defer src="/motion.js"></script><script defer src="/vault.js"></script><script defer src="/passkeys.js"></script><script defer src="/security.js"></script><script defer src="/profile.js"></script><script defer src="/assist.js"></script><script defer src="/prism.js"></script><script defer src="/design.js"></script><script defer src="/thread.js"></script><script defer src="/float.js"></script><script defer src="/reading.js"></script><script defer src="/pair-wire.js"></script><script defer src="/agents.js"></script><script defer src="/app.js"></script>
 </head><body>
 <template id="logo"><svg viewBox="0 0 48 36" width="44" height="38" fill="currentColor" aria-hidden="true"><path d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/></svg></template>
 <section id="gate">
@@ -58,12 +58,12 @@
 <button hidden id="latest" title="回到最新消息"><span data-i="down"></span><span>新消息</span></button>
 <form id="composer">
 <div id="attachment" hidden></div>
-<div id="attribution" hidden>AI 发言 · 由你确认发送<button type="button" data-i="x" title="取消 AI 标记"></button></div>
+<div id="attribution" hidden><span id="agentLabel">AI 发言 · 由你确认发送</span><button type="button" data-i="x" title="取消 AI 标记"></button></div>
 <div class="controls">
 <input type="file" id="file" hidden><button type="button" data-i="plus" title="添加图片、视频或文件" id="attach"></button>
 <textarea rows="1" id="draft" placeholder="写下你的消息…" aria-label="消息"></textarea>
 <button id="emoji" type="button" title="添加表情" data-i="smile"></button>
-<button type="button" id="ai" title="AI 协作"><span class="mark aiCore"></span>AI 协作</button>
+<button type="button" id="callAgent" title="点名群内助理" aria-label="点名群内助理" hidden>@</button><button type="button" id="ai" title="AI 协作"><span class="mark aiCore"></span>AI 协作</button>
 <button class="primary" id="send" data-i="arrow" title="发送" disabled></button></div>
 </form></div>
 </section></main>

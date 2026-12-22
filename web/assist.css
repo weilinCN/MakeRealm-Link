@@ -1,5 +1,5 @@
 /* A single sheet for native and clipboard handoff. All controls are scoped. */
-dialog:has(.assist){width:min(468px,calc(100vw - 24px));max-height:min(90dvh,860px);overscroll-behavior:contain}
+dialog:has(.assist){width:min(510px,calc(100vw - 24px));max-height:min(93dvh,910px);overscroll-behavior:contain}
 dialog:has(.assist) header{z-index:2}
 #panel:has(.assist){padding-top:0}
 .assist{display:flex;flex-direction:column;align-items:stretch;gap:9px;min-width:0}
@@ -8,13 +8,41 @@ dialog:has(.assist) header{z-index:2}
 .assist button.secondary:enabled{background:var(--chip)}
 .assist p{color:var(--dim);line-height:1.55;font-size:.875rem}
 .assist .assistHint,.assistGuidelines,.assistGuidelines p{font-size:.8125rem}
-.assistHero{display:flex;align-items:center;gap:15px;padding:6px 0 8px}
-.assistMark{display:grid;place-items:center;width:62px;height:62px;flex:none;border-radius:21px;
- background:radial-gradient(ellipse 65% 110% at 0 0,#ffffffc2,transparent),linear-gradient(150deg,#cde6ff,#82bafa 48%,#9d8cef 82%,#cbc7f7);
- box-shadow:inset 0 1px 1px #ffffffd6,inset 0 -1px 2px #47558230,0 6px 13px -5px #3f78af35}
-.assistMark svg{width:40px;color:white;filter:drop-shadow(0 1px 2px #23467f3b)}
-.assistNote strong{font-size:1rem;line-height:1.5;white-space:normal;font-weight:600;margin-bottom:3px}
+.assistHero{display:flex;align-items:center;gap:14px;padding:5px 0 8px;min-width:0}
+.assistMark{
+ display:grid;place-items:center;width:58px;height:58px;flex:none;border-radius:34%;
+ background:linear-gradient(168deg,#ffffff74,#e0eeff14 53%,#b3c9ff54),var(--realm-art,url('/prism.webp')) 40% 60% / 176% auto #465174;
+ box-shadow:var(--lens),inset 0 1px 1px #ffffffd6,0 5px 14px -6px #25457a3b
+}
+.assistMark svg{width:64%;color:white;filter:drop-shadow(0 1px 3px #1a2d5a60)}
+.assistNote strong{font-size:1rem;line-height:1.4;white-space:normal;overflow-wrap:anywhere;font-weight:620;margin-bottom:2px}
 .assistHero .assistNote{min-width:0}
+.assist .assistNote p{overflow-wrap:anywhere}
+.assistRail,.assistModes{display:flex;align-items:center;gap:12px;justify-content:space-between;min-width:0}
+.assistRail .assistHero{gap:10px;padding-block:4px}
+.assistRail .assistMark{width:43px;height:43px}
+.assist .assistManage:not(.secondary){min-height:38px;padding:6px 13px;border-radius:22px;background:var(--chip);font-size:.875rem;color:var(--link)}
+.assist .assistManage:not(.secondary):hover{box-shadow:var(--lens)}
+.assistModes{padding:4px 0 7px}
+#panel .assistModes label,#panel .assistQuote{color:var(--dim);font-size:.875rem;white-space:nowrap}
+.assistModes select{
+ min-width:0;max-width:70%;min-height:36px;padding:6px 13px;cursor:pointer;white-space:nowrap;
+ text-overflow:ellipsis;border:1px solid var(--hairline);background:var(--chip);
+ font:inherit;font-size:.875rem;font-weight:550;color:var(--highlight);border-radius:14px
+}
+.assistModes option{color:var(--fg);background:var(--canvas)}
+.assist .assistConnect{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+.assistSetup .assistPlan{margin-top:7px;border-top:1px solid var(--line);padding-top:14px}
+#panel .assist .assistConsent{
+ background:var(--chip);border-radius:15px;padding:10px 11px;color:var(--fg);font-size:.875rem;
+ word-break:break-word;line-height:1.5
+}
+.assist :is(input,select,button,summary):focus-visible{outline-offset:1px}
+.assist[aria-busy=true] .assistStatus{display:flex;gap:8px;align-items:center}
+.assist[aria-busy=true] .assistStatus:not(.isError)::before{
+ content:'';flex:none;width:12px;height:12px;border:1.5px solid var(--edge);border-top-color:currentColor;
+ border-radius:50%;animation:spin .8s linear infinite
+}
 .assistPaper{padding:16px 18px;background:var(--active);border-radius:18px;box-shadow:var(--lit)}
 .assistPaper strong{color:var(--dim);font-size:.8125rem;font-weight:500}
 .assistPaper p{color:var(--fg);margin-top:5px;font-size:.9375rem}
@@ -42,8 +70,24 @@ dialog:has(.assist) header{z-index:2}
 #panel .assistCheck input{display:block;cursor:pointer;flex:none;width:18px;height:18px;accent-color:var(--blue);margin:0;padding:0}
 .assistLimit{color:var(--dim);font-size:.8125rem;margin-left:auto;white-space:nowrap}
 #panel .assist #assistPreview{font-size:.875rem;white-space:pre-wrap}
-.assistGuidelines summary{cursor:pointer;color:var(--dim);padding-block:5px;min-height:30px}
-.assistGuidelines p{padding-block:7px 2px}
+.assistGuidelines summary{
+ display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--dim);padding-block:5px;
+ min-height:32px;font-size:.875rem;font-weight:500
+}
+.assistGuidelines summary::before{
+ content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+ margin-inline:2px 4px;transform:rotate(45deg);transition:transform .2s var(--ease)
+}
+.assistGuidelines[open] summary::before{transform:rotate(135deg)}
+.assistGuidelines summary::-webkit-details-marker{display:none}
+.assist .assistPayload{
+ margin:1px 0 2px;overflow:auto;min-width:0;max-height:min(32dvh,220px);
+ overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;
+ font:inherit;font-size:.93rem;line-height:1.6;color:var(--fg);
+ background:var(--chip);border-radius:16px;padding:12px 15px;border:1px solid var(--hairline)
+}
+.assist .assistLimit{font-variant-numeric:tabular-nums}
+.assist .assistLimit.isError{color:var(--red)}
 .assistButtons{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .assistButtons>:only-child{grid-column:1/-1}
 .assistButtons .assistTextButton{background:var(--chip);border-radius:25px}
@@ -59,7 +103,7 @@ dialog:has(.assist) header{z-index:2}
 @media(max-width:680px),(pointer:coarse){
  .assist{gap:8px}
  .assistPlan{gap:7px}
- .assistChoices button,.assistLine select,#panel .assist .assistCheck,.assistGuidelines summary{min-height:44px}
+ .assistChoices button,.assistLine select,.assistModes select,#panel .assist .assistCheck,.assistGuidelines summary,.assist .assistManage:not(.secondary){min-height:44px}
  .assistGuidelines summary{padding-block:12px}
  .assistButtons{gap:7px}
  .assistButtons>:is(button,a){font-size:.875rem;padding:9px 5px;gap:4px}
@@ -68,7 +112,12 @@ dialog:has(.assist) header{z-index:2}
  .assistMark svg{width:35px}
 }
 @media(max-width:365px){
- .assistHero{flex-direction:column;align-items:flex-start;gap:10px}
+ .assistRail{gap:4px}
+ .assistRail .assistMark{display:none}
+ .assistHero{gap:9px}
+ .assistMark{width:42px;height:42px}
+ .assist .assistManage:not(.secondary){padding-inline:9px}
+ .assist .assistConnect{grid-template-columns:1fr}
  .assistChoices button{font-size:.8125rem}
  .assistLine select{font-size:.875rem}
  .assistButtons>:is(button,a){font-size:.8125rem}

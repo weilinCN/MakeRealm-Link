@@ -1,0 +1,186 @@
+'use strict';
+// A single-use visitor tab. Keep the code and pass in this closure only.
+// Polling checks for explicit requests and never invokes a model or the chat.
+(()=>{
+ const $=id=>document.getElementById(id);
+ let link,pass='',task='',expires=0,phase='initial',active=false;
+ let timer,clock,busy=false,failures=0,stopped=false,queued='';
+ const controllers=new Set();
+ const labels={
+  waiting:['等待邀请方确认','请在原来的对话中核对以下六位数字。确认后即可接收提问。'],
+  ready:['已连接','请保持本页打开。邀请方主动提问后，文字会出现在这里。'],
+  question:['收到一条提问','你的回复仅作为草稿，由邀请方审核发送。'],
+  answered:['草稿已提交','等待邀请方查看。你可以留在本页接收下一次提问。']
+ };
+ function heading(title,text){
+  $('title').textContent=title;$('description').textContent=text
+ }
+ function notice(message='',bad=false){
+  const output=$('notice');
+  output.hidden=!message;output.classList.toggle('error',bad);
+  if(output.textContent!==message)output.textContent=message
+ }
+ function clearQuestion(){
+  task='';$('material').textContent='';$('draft').value='';count()
+ }
+ function end(title='连接已结束',description='本页已停止接收提问。再次连接时，请使用新的邀请链接。'){
+  stopped=true;clearTimeout(timer);clearInterval(clock);
+  for(const controller of controllers)controller.abort();
+  pass='';link=null;expires=0;phase='ended';queued='';clearQuestion();notice();
+  $('code').textContent='';
+  for(const id of ['initial','controls','waiting','question'])$(id).hidden=true;
+  heading(title,description)
+ }
+ async function post(op,body){
+  const ctrl=new AbortController();
+  const timeout=setTimeout(()=>ctrl.abort(),12000);
+  controllers.add(ctrl);
+  try{
+   const r=await fetch('/api/pair/'+op,{
+    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal
+   });
+   if(!r.ok)throw Object.assign(new Error('Pair request failed'),{status:r.status});
+   return await r.json()
+  }finally{clearTimeout(timeout);controllers.delete(ctrl)}
+ }
+ function count(){
+  const text=$('draft').value,n=text.length;
+  $('count').textContent=n+' / 4000';$('count').classList.toggle('error',n>4000);
+  $('answer').disabled=phase!=='question'||!text.trim()||n>4000||active
+ }
+ function tick(){
+  const left=Math.ceil((expires-Date.now())/1000);
+  if(!Number.isFinite(left)||left<=0){end('连接已过期');return false}
+  $('timeLeft').textContent='剩余 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  return true
+ }
+ function show(next){
+  if(stopped||phase===next)return;
+  phase=next;
+  $('initial').hidden=true;
+  $('waiting').hidden=next!=='waiting';
+  $('question').hidden=next!=='question';
+  $('controls').hidden=false;
+  if(next!=='waiting')$('code').textContent='';
+  if(next!=='question')clearQuestion();
+  heading(...labels[next]);count()
+ }
+ function schedule(){
+  clearTimeout(timer);
+  if(!pass||stopped||busy)return;
+  timer=setTimeout(check,Math.min(15000,(document.hidden?8000:2500)*2**failures))
+ }
+ function setBusy(on,submitting=false){
+  busy=on;active=on&&submitting;
+  $('refresh').disabled=on;$('draft').readOnly=active;count()
+ }
+ function handle(error){
+  if(stopped)return;
+  if([401,403,404,410].includes(error?.status)){end();return}
+  failures=Math.min(3,failures+1);
+  notice('暂时无法同步，请检查网络。页面会重试，你也可以手动刷新。',true)
+ }
+ async function check(manual=false){
+  if(!pass||busy||stopped||!tick())return;
+  clearTimeout(timer);setBusy(true);
+  try{
+   const data=await post('check',{pass});
+   if(stopped)return;
+   if(data.phase==='ended'){end();return}
+   if(!Object.hasOwn(labels,data.phase))throw Error();
+   expires=data.expires;
+   if(!tick())return;
+   if(data.phase==='question'){
+    if(!data.task||typeof data.task!=='string'||typeof data.box!=='string')throw Error();
+    if(task!==data.task){
+     let text;
+     try{text=await PairWire.decrypt(link.secret,data.box)}
+     catch{if(!stopped)end('无法读取提问','请让邀请方重新生成连接。没有提交任何草稿。');return}
+     if(stopped||!tick())return;
+     if(typeof text!=='string'||!text.trim())throw Error();
+     clearQuestion();task=data.task;$('material').textContent=text;
+     $('material').scrollTop=0
+    }
+   }
+   if(failures)notice();failures=0;
+   if(phase==='answered'&&data.phase==='ready')notice('上一条草稿已提交。');
+   else if(phase==='question'&&data.phase==='ready')notice('上一条提问已结束，未提交的草稿已清除。');
+   else if(phase!==data.phase)notice();
+   else if(manual)notice('已刷新，当前状态未改变。');
+   show(data.phase)
+  }catch(e){handle(e)}
+  finally{
+   const requested=queued;queued='';setBusy(false);
+   if(requested&&requested===task&&!failures&&!stopped)submit();
+   else schedule()
+  }
+ }
+ $('claim').onclick=async()=>{
+  if(!link||busy||stopped||phase!=='initial')return;
+  phase='claiming';setBusy(true);$('claim').disabled=true;$('claim').textContent='正在申请…';
+  try{
+   const data=await post('claim',{invite:link.invite});
+   if(stopped)return;
+   if(typeof data.pass!=='string'||!data.pass||!/^\d{6}$/.test(data.code))throw Error();
+   pass=data.pass;link={secret:link.secret};expires=data.expires;
+   if(!tick())return;
+   $('code').textContent=String(data.code);
+   show('waiting');clock=setInterval(tick,1000)
+  }catch{
+   if(!stopped)end('申请未完成','请检查网络，或让邀请方重新生成一次性链接。此页不会重复申请。')
+  }finally{setBusy(false);schedule()}
+ };
+ async function submit(){
+  if(!pass||!task||phase!=='question'||$('answer').disabled||!tick())return;
+  // A check may already be in flight when the visitor presses submit.
+  // Honor this single click only if that check confirms the same question.
+  if(busy){queued=task;setBusy(true,true);return}
+  const text=$('draft').value.trim(),id=task;
+  clearTimeout(timer);setBusy(true,true);notice('正在提交草稿…');
+  try{
+   const box=await PairWire.encrypt(link.secret,text);
+   if(stopped||id!==task||!tick())return;
+   const result=await post('answer',{pass,task:id,box});
+   if(stopped)return;
+   if(result?.phase==='ended'){end();return}
+   if(result?.ok!==true)throw Error();
+   notice();show('answered')
+  }catch(e){
+   if(stopped)return;
+   if([401,403,404,410].includes(e?.status)){end();return}
+   notice('提交未确认。请刷新核对提问和提交状态后再试。',true)
+  }finally{setBusy(false);schedule()}
+ }
+ $('answer').onclick=submit;
+ $('draft').oninput=count;
+ $('refresh').onclick=()=>check(true);
+ $('stop').onclick=async()=>{
+  if(stopped||!pass)return;
+  const session=pass;
+  end('已停止接收','正在通知邀请方断开连接。');
+  try{
+   await post('stop',{pass:session});
+   heading('连接已断开','可以关闭这个标签页。重新连接时，请使用新的邀请链接。')
+  }catch{heading('本页已断开','未能确认邀请方的连接状态，请让对方手动结束配对。')}
+ };
+ document.addEventListener('visibilitychange',()=>{
+  clearTimeout(timer);
+  if(!document.hidden&&pass&&!stopped)check();else schedule()
+ });
+ addEventListener('pagehide',()=>end());
+ // Pasting a fresh invitation in the same tab changes only the fragment.
+ // Give it a new document and an explicit claim, never reuse an old pass.
+ addEventListener('hashchange',()=>{
+  if(!location.hash)return;
+  if(stopped||phase==='initial'){location.reload();return}
+  history.replaceState(null,'',location.pathname);
+  notice('当前连接仍在使用中。请在新标签页打开其他邀请。',true)
+ });
+ try{link=PairWire.open()}catch{
+  if(location.hash)history.replaceState(null,'',location.pathname)
+ }
+ if(!link?.invite||!link.secret){
+  end('需要新的邀请链接','请使用邀请方提供的完整一次性链接打开此页。刷新后原链接不会自动恢复。')
+ }else $('claim').disabled=false
+})();

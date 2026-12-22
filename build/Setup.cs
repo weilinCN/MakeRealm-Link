@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("2.8.0.0")]
+[assembly: AssemblyVersion("2.9.0.0")]
 class Setup {
  const string Name="MakeRealm Link";
  const string RegKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MakeRealmLink";
@@ -55,7 +55,7 @@ class Setup {
      dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
      dynamic link=shell.CreateShortcut(menu);link.TargetPath=exe;link.WorkingDirectory=root;link.Arguments="";link.IconLocation=exe+",0";link.Save();
      using(var k=Registry.CurrentUser.CreateSubKey(RegKey)){
-       k.SetValue("DisplayVersion","2.8.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
+       k.SetValue("DisplayVersion","2.9.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
        k.SetValue("UninstallString","\""+uninstall+"\"");k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
      }
      if(MessageBox.Show("已安装。现在打开 MakeRealm Link？",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)Process.Start(exe);

@@ -84,6 +84,67 @@ class Chat(unittest.IsolatedAsyncioTestCase):
                 if event["type"] == "message":
                     return event["message"]
 
+    async def test_room_agents(self):
+        alice, bob, room = await self.group()
+        other = await self.account('Bob', 'login')
+        outside = await self.account('Carol')
+        path = self.room + '/agents'
+        join = dict(op='join', name='设计助理', provider='codex')
+
+        async def denied(client, target, data, code=403):
+            async with client.post(target, json=data) as response:
+                self.assertEqual(response.status, code, await response.text())
+
+        await denied(outside, path, join)
+        async with bob.post(path, json=join) as response:
+            data = await response.json()
+            cookie = response.cookies['mrl_agent']
+            self.assertTrue(cookie['httponly'])
+            self.assertEqual(cookie['samesite'], 'Strict')
+            self.assertNotIn(cookie.value, str(data))
+        aid = data['joinedId']
+        self.assertEqual(data['policy'], 'mention')
+        self.assertEqual(data['agents'], [dict(name=join['name'], provider='codex', id=aid,
+                                              owner=2, mineHere=True)])
+        self.assertEqual((await self.api(bob, path, join))['joinedId'], aid)
+        paired = (await self.api(bob, path, dict(join, provider='paired')))['joinedId']
+        self.assertNotEqual(paired, aid)
+        for client in [other, alice]:
+            self.assertFalse((await self.api(client, path))['agents'][0]['mineHere'])
+        msg = dict(agentId=aid, agentName='ignored', ai=False, nonce='local-one', text='收到')
+        await denied(alice, self.messages, msg)
+        await denied(other, self.messages, msg)
+        ws = await self.socket(alice)
+        sent = await self.api(bob, self.messages, msg)
+        self.assertEqual(await self.next_message(ws), sent)
+        self.assertEqual(sent['agentName'], join['name'])
+        self.assertTrue(sent['ai'])
+        self.assertEqual(sent, await self.api(bob, self.messages, msg))
+        await denied(bob, self.messages, dict(msg, mentionId=paired), 400)
+        await denied(bob, self.messages, dict(msg, agentId=paired), 409)
+        ping = await self.api(alice, self.messages, dict(text='请看', mentionId=aid))
+        self.assertEqual(ping['mentionName'], join['name'])
+        self.assertFalse(ping['ai'])
+        await denied(bob, path, dict(op='policy', policy='off'))
+        await self.api(alice, path, dict(op='policy', policy='off'))
+        await denied(alice, path, join)
+        await denied(bob, self.messages, dict(text='legacy', ai=True))
+        await denied(bob, self.messages, dict(msg, nonce='off'))
+        await denied(alice, self.messages, dict(text='hey', mentionId=aid))
+        await self.api(alice, self.messages, dict(text='human'))
+        await self.api(alice, path, dict(op='policy', policy='context'))
+        second = (await self.api(bob, '/api/rooms', dict(name='Another')))['selectedRoom']
+        await denied(bob, f'/api/rooms/{second}/messages', dict(msg, nonce='second'))
+        await self.api(alice, path, dict(op='remove', id=aid))
+        await denied(bob, self.messages, dict(msg, nonce='removed'))
+        await self.api(bob, self.room + '/leave', {})
+        self.assertEqual((await self.api(alice, path))['agents'], [])
+        history = (await self.api(alice, self.messages))['messages']
+        self.assertEqual(history[:2], [sent, ping])
+        current = (await self.api(alice, '/api/me'))['rooms'][0]
+        await self.api(bob, '/api/join', {'invite':current['invite']})
+        await denied(bob, self.messages, dict(msg, nonce='rejoin', agentId=paired))
+
     async def test_auth_and_logout(self):
         client = self.browser()
         with self.assertRaises(aiohttp.WSServerHandshakeError):

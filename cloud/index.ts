@@ -1,3 +1,8 @@
+import {relay} from "./pairing";
+import connectHTML from "./connect.html?raw";
+import connectStyle from "./connect.css?raw";
+import connectJS from "./connect.js?raw";
+import wire from "./pair-wire.js?raw";
 import {rooms,auth} from "./rooms";
 import {media} from "./media";
 import html from "./index.html?raw";
@@ -6,6 +11,8 @@ import float from "./float.js?raw";
 import continuity from "./continuity.css?raw";
 import interaction from "./interaction.css?raw";
 import reading from "./reading.js?raw";
+import agentUI from "./agents.js?raw";
+import agentSkin from "./agents.css?raw";
 import liquid from "./liquid.css?raw";
 import threadStyle from "./thread.css?raw";
 import floatStyle from "./float.css?raw";
@@ -47,18 +54,24 @@ async function route(req:Request,env:any) {
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.8"});
+   if(path==="/connect")return new Response(connectHTML,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+   if(path==="/connect.css")return new Response(connectStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
+   if(path==="/connect.js"||path==="/pair-wire.js")return new Response(path==="/connect.js"?connectJS:wire,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   if(path==="/agents.js")return new Response(agentUI,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   if(path==="/agents.css")return new Response(agentSkin,{headers:{"Content-Type":"text/css; charset=utf-8"}});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.9"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
  if((origin&&origin!==url.origin)||["same-site","cross-site"].includes(req.headers.get("Sec-Fetch-Site")||""))
    return Response.json({error:"请从本站打开"},{status:403});
  if(req.method==="POST"&&!path.endsWith("/messages")){
-   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:path==="/api/profile"?49152:16384))
+   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:path==="/api/profile"?49152:["/api/pair/ask","/api/pair/answer"].includes(path)?46000:16384))
       return Response.json({error:"请检查提交内容"},{status:400});
  }
  if(/^\/api\/(rooms\/\d+\/messages|files\/\d+)$/.test(path))
    return media(req,env,path,await auth(req,env));
+ if(/^\/api\/pair\/[a-z]+$/.test(path))return relay(req,env,path.slice(10));
  if(path.startsWith("/api/chatgpt/"))return identity(req,env,path);
  if(path.startsWith("/api/passkeys/"))return passkeys(req,env,path);
  if(path==="/api/account/totp/start"){

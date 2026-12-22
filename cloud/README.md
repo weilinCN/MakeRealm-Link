@@ -1,6 +1,6 @@
-# MakeRealm Link cloud 2.8
+# MakeRealm Link cloud 2.9
 
-Version 2.8 reuses the 2.7 database schema. Include the new `reading.js`, `continuity.css` and `interaction.css` assets when updating the Worker.
+Version 2.9 adds room agents, per-room policy and a temporary browser pairing page at `/connect`. Include all files from `web/` and the Worker sources, including `agents.ts` and `pairing.ts`. The Python server supports local agent identities and permissions. The temporary relay requires the Worker.
 
 This folder mirrors the application code of the hosted Worker. It contains no site credentials or user records.
 
@@ -13,7 +13,7 @@ This folder mirrors the application code of the hosted Worker. It contains no si
 
 ## D1 setup and upgrades
 
-For an empty D1 database, apply [schema.sql](schema.sql) once. It already includes the 2.7 tables. Skip the incremental migrations.
+For an empty D1 database, apply [schema.sql](schema.sql) once. It already includes the 2.9 tables. Skip the incremental migrations.
 
 For an existing deployment, back up D1 and R2 first. Check which migrations are present and apply **only missing migrations**, in order, before deploying the new Worker.
 
@@ -23,10 +23,9 @@ For an existing deployment, back up D1 and R2 first. Check which migrations are 
 | [2.4](upgrade-2.4.sql) | Account recovery and session index |
 | [2.5](upgrade-2.5.sql) | Identity and room encryption. Existing sessions receive management IDs and existing rooms keep a null key identifier. |
 | [2.7](upgrade-2.7.sql) | `user_profiles` for display names and portrait references, plus `user_portraits` for cropped JPEG data |
+| [2.9](upgrade-2.9.sql) | Per-room AI policy, device-bound agent registrations and historical message labels. Existing messages are preserved. |
 
-A complete 2.5 or 2.6 deployment needs only [upgrade-2.7.sql](upgrade-2.7.sql). It uses plain `CREATE TABLE` statements. Check for both tables before retrying an interrupted migration. Existing accounts fall back to their usernames and saved avatar colors until they set a profile.
-
-The [Python service](../docs/deploy.md) creates its own SQLite tables at startup. The D1 scripts apply only to the Worker.
+For 2.7 or 2.8, apply only the 2.9 migration. Existing 2.5 or 2.6 deployments also need the 2.7 migration. Check both 2.7 profile tables before retrying that step. The new tables can be created lazily on first use. The short-lived `link_pairings` table is initialized by the Worker. Do not log request bodies, pairing links or invitation fragments.
 
 ## Runtime secrets and identity
 
@@ -37,14 +36,14 @@ The [Python service](../docs/deploy.md) creates its own SQLite tables at startup
 
 ## Deployment checks
 
-1. Verify that `/api/health` reports version `2.8` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
+1. Verify that `/api/health` reports version `2.9` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
 2. Check the gallery image, chat view and the three-step tour. Users can preview the tour before login and replay it in Settings. On first entry, it opens automatically if the account has no rooms and the user did not follow an invitation. Skipping or completing it sets a per-account flag in browser storage.
 3. Save a display name of up to 24 characters and a photo through the profile editor. `POST /api/profile` accepts a JSON body up to 48 KiB. Photos are cropped locally to 128 × 128 pixels and limited to 32 KiB of JPEG data. Keep `blob:` and `data:` in the image policy. Keep authenticated portrait responses out of shared caches.
 4. Check that the owner and a current member of a shared room can view the portrait. A signed-in account with no shared room should receive a 404 for that portrait URL. Display names and avatars are visible to the server even in encrypted rooms.
-5. The browser offers a copy-and-paste prompt workflow. The Windows client can ask a locally signed-in Codex to draft a reply after user confirmation. ChatGPT sign-in authenticates the user only. Neither workflow posts a draft to the room until the user sends it.
+5. With two temporary accounts, mention an agent, verify the owner authorizes a single request, then approve the returned draft separately. Pair a fresh visitor tab via the one-use prompt and compare the six digits in the original conversation. Disabling agents must end that room's existing pairings. Re-enabling must require a fresh invitation.
 
 ## Scope
 
 New cloud rooms default to a shared room key. The server can see metadata and all content in ordinary rooms. Removing a member revokes room access and changes the invite token. It does not rotate the encryption key. Create a new group for key separation. Read the limitations in the [main README](../README.md).
 
-Run the three Node.js checks in the [project README](../README.md) with synthetic identities and in-memory SQLite before deployment. They do not perform a live OAuth login or deliver real email.
+Run the four Node.js checks in the [project README](../README.md) with synthetic identities and in-memory SQLite before deployment. They do not perform a live OAuth login or deliver real email.

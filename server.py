@@ -49,6 +49,31 @@ CREATE TABLE IF NOT EXISTS messages(
  text TEXT NOT NULL, ai INTEGER, nonce TEXT, ts INTEGER, reply INTEGER REFERENCES messages,
  path TEXT, name TEXT, size INTEGER, mime TEXT, UNIQUE(rid,uid,nonce));
 CREATE INDEX IF NOT EXISTS history ON messages(rid,id);
+CREATE TABLE IF NOT EXISTS agent_policy (
+  rid INTEGER PRIMARY KEY,
+  policy TEXT NOT NULL CHECK(policy IN ('off','mention','context'))
+);
+CREATE TABLE IF NOT EXISTS room_agents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  rid INTEGER NOT NULL,
+  owner INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  name TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK(provider IN ('codex','openai','deepseek','paired')),
+  UNIQUE (rid,owner,device,name,provider)
+);
+CREATE TABLE IF NOT EXISTS message_agents (
+  rid INTEGER NOT NULL,
+  uid INTEGER NOT NULL,
+  nonce TEXT NOT NULL,
+  agentId INTEGER,
+  agentName TEXT,
+  agentProvider TEXT,
+  mentionId INTEGER,
+  mentionName TEXT,
+  PRIMARY KEY (rid,uid,nonce),
+  CHECK ((agentId IS NULL) <> (mentionId IS NULL))
+);
 """
 
 
@@ -118,7 +143,9 @@ def message(row):
     if row['path']:
         file = dict(name=row['name'], size=row['size'], mime=row['mime'],
                     url='/api/files/' + str(row['id']))
-    return dict(id=row['id'], roomId=row['rid'], user=user(row), ai=bool(row['ai']),
+    tag = {key: row[key] for key in ('agentId', 'agentName', 'agentProvider', 'mentionId', 'mentionName')
+           if row[key] is not None}
+    return dict(id=row['id'], roomId=row['rid'], user=user(row), ai=bool(row['ai']), **tag,
                 text=row['text'], nonce=row['nonce'], replyId=row['reply'],
                 time=row['ts'], file=file)
 
@@ -233,7 +260,7 @@ async def upload(req, path):
             if size == 0:
                 raise Problem('不能发送空文件')
             meta = dict(name=name, size=size, mime=file_type(prefix), path=path.name)
-        elif key in ('nonce', 'text', 'replyId', 'ai') and key not in fields:
+        elif key in ('nonce', 'text', 'replyId', 'ai', 'agentId', 'mentionId') and key not in fields:
             data = bytearray()
             while chunk := await item.read_chunk(8192):
                 data.extend(chunk)
@@ -289,7 +316,21 @@ async def guard(req, handler):
     return result
 
 
-SELECT = 'SELECT m.*,u.username FROM messages m JOIN users u ON u.id=m.uid '
+SELECT = """SELECT m.*,u.username,g.agentId,g.agentName,g.agentProvider,g.mentionId,g.mentionName
+            FROM messages m JOIN users u ON u.id=m.uid
+            LEFT JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce """
+
+
+def agent_device(req, uid, rid, create=False):
+    key = '__Host-mrl_agent' if req[SECURE] else 'mrl_agent'
+    raw = req.cookies.get(key, '')
+    issue = not re.fullmatch(r'[a-f0-9]{64}', raw)
+    if issue:
+        if not create:
+            return '', key, None
+        raw = secrets.token_hex(32)
+    digest = hashlib.sha256(f'mrl-agent-v1/{uid}/{rid}/{raw}'.encode()).hexdigest()
+    return digest, key, raw if issue else None
 
 
 class Chat:
@@ -627,10 +668,66 @@ class Chat:
                             raise Problem('请至少保留一名群成员')
                         self.sql('UPDATE rooms SET owner=? WHERE id=?', (members[0], rid))
                     self.sql('DELETE FROM members WHERE rid=? AND uid=?', (rid, target))
+                    self.sql('DELETE FROM room_agents WHERE rid=? AND owner=?', (rid, target))
                     notify.add(target)
                 self.sql('UPDATE rooms SET invite=? WHERE id=?', (invite(), rid))
         self.broadcast(rid, {'type': 'rooms'}, notify)
         return self.snapshot(uid, rid if op in ('rooms','join') else None)
+
+    def ai_policy(self, rid):
+        row = self.sql('SELECT policy FROM agent_policy WHERE rid=?', (rid,)).fetchone()
+        return row['policy'] if row else 'mention'
+
+    async def agents(self, req):
+        data = await payload(req, 4096) if req.method == 'POST' else {}
+        uid = self.auth(req)
+        room = self.room(req, uid)
+        rid = room['id']
+        op = data.get('op')
+        proof, key, new = agent_device(req, uid, rid, op == 'join')
+        policy = self.ai_policy(rid)
+        extra = {}
+        if req.method == 'POST':
+            self.limit(('agents', uid), 40)
+            with self.db:
+                if op == 'join':
+                    if policy == 'off':
+                        raise Problem('群主已关闭 AI 参与', 403)
+                    name = unicodedata.normalize('NFC', field(data, 'name')).strip()
+                    provider = field(data, 'provider')
+                    if (not 1 <= len(name) <= 32 or not name.isprintable()
+                            or not any(unicodedata.category(c)[0] in 'LNS' for c in name)):
+                        raise Problem('请为 AI 设置 1–32 个可见字符的名称')
+                    if provider not in ('codex', 'openai', 'deepseek', 'paired'):
+                        raise Problem('请选择已支持的 AI 服务')
+                    if self.sql('SELECT count(*) FROM room_agents WHERE rid=?', (rid,)).fetchone()[0] >= 128:
+                        raise Problem('该群已达到 AI 数量上限', 403)
+                    self.sql('INSERT OR IGNORE INTO room_agents(rid,owner,device,name,provider) VALUES(?,?,?,?,?)',
+                             (rid, uid, proof, name, provider))
+                    extra['joinedId'] = self.sql('SELECT id FROM room_agents WHERE rid=? AND owner=? AND '
+                                                'device=? AND name=? AND provider=?',
+                                                (rid, uid, proof, name, provider)).fetchone()[0]
+                elif op == 'remove':
+                    if not self.sql('DELETE FROM room_agents WHERE rid=? AND id=? AND (owner=? OR ?=?)',
+                                    (rid, number(data.get('id')), uid, room['owner'], uid)).rowcount:
+                        raise Problem('仅群主或 AI 所属用户可以移除它', 403)
+                elif op == 'policy':
+                    policy = data.get('policy')
+                    if uid != room['owner']:
+                        raise Problem('仅群主可以管理 AI 权限', 403)
+                    if policy not in ('off', 'context', 'mention'):
+                        raise Problem('请选择有效的 AI 权限')
+                    self.sql('INSERT OR REPLACE INTO agent_policy VALUES(?,?)', (rid, policy))
+                else:
+                    raise Problem('请选择有效的操作')
+        agents = [dict(id=r['id'], owner=r['owner'], name=r['name'], provider=r['provider'],
+                       mineHere=r['owner'] == uid and secrets.compare_digest(proof, r['device']))
+                  for r in self.sql('SELECT * FROM room_agents WHERE rid=? ORDER BY id', (rid,))]
+        result = web.json_response(dict(policy=policy, agents=agents, **extra))
+        if new:
+            result.set_cookie(key, new, max_age=31536000, httponly=True, secure=req[SECURE],
+                              samesite='Strict', path='/')
+        return result
 
     async def history(self, req):
         rid = self.room(req, self.auth(req))['id']
@@ -666,11 +763,24 @@ class Chat:
             reply = number(d['replyId']) if d.get('replyId') else None
             if reply and not self.sql('SELECT 1 FROM messages WHERE rid=? AND id=?', (rid, reply)).fetchone():
                 raise Problem('引用消息不存在')
-            ai = d.get('ai') in (True, 'true', '1')
-            previous = self.sql(SELECT+'WHERE rid=? AND uid=? AND nonce=?', (rid, uid, nonce)).fetchone()
+            source = number(d['agentId']) if d.get('agentId') not in (None, '') else None
+            mention = number(d['mentionId']) if d.get('mentionId') not in (None, '') else None
+            if source and (mention or meta):
+                raise Problem('AI 身份只能单独发送文字消息')
+            ai = source is not None or d.get('ai') in (True, 'true', '1')
+            if (ai or mention) and self.ai_policy(rid) == 'off':
+                raise Problem('群主已关闭 AI 参与', 403)
+            if source or mention:
+                agent = self.sql('SELECT * FROM room_agents WHERE rid=? AND id=?',
+                                 (rid, source or mention)).fetchone()
+                if (not agent or (source and (agent['owner'] != uid or not secrets.compare_digest(
+                        agent['device'], agent_device(req, uid, rid)[0])))):
+                    raise Problem('请检查群聊的 AI 权限、成员身份和绑定设备。', 403)
+            previous = self.sql(SELECT+'WHERE m.rid=? AND m.uid=? AND m.nonce=?', (rid, uid, nonce)).fetchone()
             if previous:
-                if (previous['text'], previous['ai'], previous['reply'], previous['size'], previous['name']) != (
-                        text, ai, reply, meta.get('size'), meta.get('name')):
+                if (previous['text'], previous['ai'], previous['reply'], previous['size'], previous['name'],
+                        previous['agentId'], previous['mentionId']) != (
+                        text, ai, reply, meta.get('size'), meta.get('name'), source, mention):
                     raise Problem('消息编号冲突', 409)
                 return web.json_response(message(previous))
             if meta:
@@ -684,6 +794,10 @@ class Chat:
                 mid = self.sql('INSERT INTO messages VALUES(NULL,?,?,?,?,?,?,?,?,?,?,?)',
                                (rid, uid, text, ai, nonce, int(time.time()*1000), reply,
                                 meta.get('path'), meta.get('name'), meta.get('size'), meta.get('mime'))).lastrowid
+                if source or mention:
+                    self.sql('INSERT INTO message_agents VALUES(?,?,?,?,?,?,?,?)',
+                             (rid, uid, nonce, source, agent['name'] if source else None,
+                              agent['provider'] if source else None, mention, agent['name'] if mention else None))
             stored = True
             body = message(self.sql(SELECT+'WHERE m.id=?', (mid,)).fetchone())
             self.broadcast(rid, {'type': 'message', 'message': body})
@@ -781,6 +895,8 @@ def create_app(data=None, webroot=None):
         web.post('/api/login', chat.login), web.post('/api/logout', chat.logout),
         web.post('/api/rooms', chat.change), web.post('/api/join', chat.change),
         web.post('/api/rooms/{rid}/{op:rotate|remove|leave}', chat.change),
+        web.get('/api/rooms/{rid}/agents', chat.agents),
+        web.post('/api/rooms/{rid}/agents', chat.agents),
         web.get('/api/rooms/{rid}/messages', chat.history),
         web.post('/api/rooms/{rid}/messages', chat.send),
         web.get('/api/files/{mid}', chat.download), web.get('/{asset}', chat.static),
