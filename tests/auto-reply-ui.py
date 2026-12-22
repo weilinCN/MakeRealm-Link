@@ -360,14 +360,22 @@ def run(browser):
     expect(p.locator('[data-pair-agent="'+str(agent)+'"]')).to_contain_text('本机自动读取中')
     editor='#pairPersona-'+str(agent)
     p.click(editor)
+    toggle=p.locator('#personaHistory')
+    initial='false' if os.getenv('MRL_QA_ENCRYPTED') else 'true'
+    expect(toggle).to_have_attribute('aria-checked',initial)
+    toggle.click()
     p.fill('#personaName','映川·剪辑')
     expect(p.locator('.agentPersona .wakeGuide')).to_have_count(1)
     p.fill('#personaStyle','先说结论')
     p.select_option('#personaLength','一句话')
-    p.click('#personaSave')
+    with p.expect_response(BASE+'/api/pair/history') as changed:
+        p.click('#personaSave')
+    assert changed.value.json()['shareHistory']==(initial=='false')
     p.wait_for_selector(editor)
     p.click(editor)
     expect(p.locator('#personaName')).to_have_value('映川·剪辑')
+    expect(toggle).to_have_attribute('aria-checked','true' if initial=='false' else 'false')
+    toggle.click()
     expect(p.locator('#personaStyle')).to_have_value('先说结论')
     assert p.evaluate("id=>LinkReply.persona(id+100).style",agent)==''
     p.fill('#personaName',AGENT)

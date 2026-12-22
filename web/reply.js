@@ -209,7 +209,7 @@ window.LinkReply=(()=>{
  }
  function mark(room,id,source,message){
   const key=agentSession+'/'+room+'/'+source+'/'+id;
-  if(progress.get(key)===message)return;
+  if(progress.get(key)===message||progress.get(key)==='已回复')return;
   progress.set(key,message);
   if(progress.size>120)progress.delete(progress.keys().next().value);
   if(active?.id!==room)return;
@@ -218,14 +218,20 @@ window.LinkReply=(()=>{
  }
  function enqueue(links,id,link,relay,source,raw){
   const status=text=>{if(usable(links,id,link))mark(link.room,id,source,text)};
-  if(raw)status('已识别点名，等待转交');
+  // Keep the queue in this signed-in session only. The cloud independently
+  // checks the message timestamp, grant and consumed watermark at dispatch.
+  const pending=link.pending??=new Map();
+  if(pending.has(source))return pending.get(source);
+  if(raw&&pending.size>=20){status('待处理点名已满，未转交');return Promise.resolve()}
+  if(raw)status(pending.size?'前面还有点名，已排队':'已识别点名，等待转交');
   const live=()=>usable(links,id,link);
-  let expiry=Date.now()+90000;
+  const now=Date.now(),created=Number.isSafeInteger(raw?.time)?Math.min(raw.time,now):now;
+  let expiry=created+(link.persistent?600000:90000);
   const until=deadline=>Number.isSafeInteger(deadline)?Math.min(deadline,Date.now()+240000):Date.now()+90000;
   async function process(){
    if(!live())return;
    const room=rooms.find(r=>r.id===link.room),uid=me.id;
-   let task,box,post,context=false,backoff=900,finished=false;
+   let task,box,post,context=false,backoff=900,finished=false,conflicts=0;
    try{
     while(live()&&Date.now()<expiry){
      try{
@@ -234,16 +240,19 @@ window.LinkReply=(()=>{
       if(d.phase==='ended'){status('连接已结束');links.delete(id);window.dispatchEvent(new Event('link-pairs-changed'));return}
       if(!presence(link,d))throw Error('接入方式已变化，请重新连接');
       if(d.version!==LinkProtocol.version||d.replyMode!==link.replyMode||!!d.persistent!==!!link.persistent||
-         !Number.isSafeInteger(d.floor)||source<=d.floor||d.phase==='protocol')return;
+         !Number.isSafeInteger(d.floor)||source<=d.floor||d.phase==='protocol'){
+        status(d.phase==='protocol'?'等待助理接受规范，未转交':'不在当前授权范围，未转交');return
+      }
       if(task&&link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));
       if(d.sourceId!==source){
        if(!raw||task||source<=d.consumed){
-        if(task)status(d.online&&link.responder!=='runner'&&!d.readerState?'未收到回复 · 未检测到原助理应答':'本次任务已结束，请查看群内回复');
+        status(task?'任务已结束，请查看群内回复':'已处理或已跳过，不重复转交');
         return
        }
        if(link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));
        if(d.online!==true||d.phase!=='ready'){
-        status(d.online?'助理正忙，已排队':'配对端离线，正在重试');
+        const left=Math.ceil((expiry-Date.now())/60000);
+        status((d.online?'助理正忙':'配对端离线')+' · 已排队，剩余约 '+Math.max(1,left)+' 分钟');
         if(!link.persistent)throw Error(d.online?'助理正在处理其他问题，请稍后再点名':'配对端离线，请让 AI 回到连接台');
         await delay(2400);continue
        }
@@ -257,8 +266,16 @@ window.LinkReply=(()=>{
         context=payload!==body;
         box=await PairWire.encrypt(link.secret,payload)
        }
-       if(!live()||Date.now()>=expiry)return;
-       const sent=await relay('ask',{id:link.id,agent:id,sourceId:source,box,...(context?{context:true}:{})});
+       if(!live())return;
+       if(Date.now()>=expiry)break;
+       let sent;
+       try{
+        sent=await relay('ask',{id:link.id,agent:id,sourceId:source,box,...(context?{context:true}:{})})
+       }catch(e){
+        // A peer can drop between status and ask, or a second tab can win.
+        if(!link.persistent||e.status!==409||++conflicts>2)throw e;
+        status('连接状态变化，正在核对转交结果');await delay(1200);continue
+       }
        if(!sent.task)throw Error('请重新连接助理');
        task=sent.task;expiry=until(sent.deadline);
        status('已转交，等待接收');
@@ -282,7 +299,8 @@ window.LinkReply=(()=>{
        const text=room.keyId?(await Vault.seal(uid,room,answer)).text:answer;
        post={agentId:id,replyId:source,ai:true,nonce:PairWire.create(),text,autoPair:link.id,autoTask:task}
       }
-      if(!live()||Date.now()>=expiry)return;
+      if(!live())return;
+      if(Date.now()>=expiry)break;
       const posted=await api('rooms/'+room.id+'/messages',post);
       finished=true;
       if(live()&&posted.roomId===room.id&&posted.autoReply){
@@ -291,10 +309,11 @@ window.LinkReply=(()=>{
       return
      }catch(e){
       if(!link.persistent||!retryable(e))throw e;
+      status(task?'已转交，正在恢复连接':'连接中断，正在核对转交结果');
       await delay(backoff);backoff=Math.min(8000,backoff*2)
      }
     }
-    if(live())throw Error('回复超时，请检查原助理是否在运行')
+    if(live())throw Error(task?'已转交，原助理回复超时':'排队已过期，未确认转交，请检查配对端是否在线')
    }finally{
     if(task&&!finished&&live())await relay('finish',{id:link.id,task}).catch(()=>{})
    }
@@ -305,7 +324,8 @@ window.LinkReply=(()=>{
     link.notice=e.message||'请检查连接';status(link.notice);
     if(active?.id===link.room)toast('自动回复未完成 · '+link.notice)
    }
-  });
+  }).finally(()=>pending.delete(source));
+  pending.set(source,link.queue);
   return link.queue
  }
  function resume(links,id,v,relay,d){
@@ -314,7 +334,7 @@ window.LinkReply=(()=>{
   enqueue(links,id,v,relay,d.sourceId,null).finally(()=>{if(v.recovering===d.task)v.recovering=null})
  }
  function incoming(links,rows,relay){
-  for(const raw of rows){
+  for(const raw of [...rows].sort((a,b)=>a.id-b.id)){
    const id=raw.mentionId,link=links.get(id);
    if(link&&link.room===raw.roomId&&usable(links,id,link)&&!automatic(link.replyMode)){
     mark(link.room,id,raw.id,'手动审核 · 点助理名称处理');continue

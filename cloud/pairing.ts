@@ -161,6 +161,24 @@ export async function relay(req:Request,env:any,op:string){
  if(op==='stop'||cancel){
   await db.prepare("DELETE FROM link_pairings WHERE id=?").bind(id).run();return ok()
  }
+ if(op==='history'){
+  if(typeof d.shareHistory!=='boolean')fail("请选择是否共享群聊上下文");
+  const proof=deviceProof(req,uid,row.rid);
+  if(!proof||!Number.isSafeInteger(d.agent)||row.agent!==d.agent)fail("请在原配对设备上修改此助理的授权。",403);
+  if(row.protocol!==protocol||replyMode==='manual')fail("仅已完成配对的点名助理能调整上下文。",409);
+  // Revocation discards even an unposted answer. Keep the consumed watermark
+  // so an old question cannot be dispatched again after a permission change.
+  const clear=d.shareHistory?'':['task','question','answer','sourceId','deadline','receipt']
+   .map(field=>`,${field}=CASE WHEN p.shareHistory=0 THEN p.${field} ELSE NULL END`).join('');
+  const changed=await db.prepare("UPDATE link_pairings AS p SET shareHistory=?"+clear+
+   " WHERE id=? AND owner=? AND session=? AND agent=? AND protocol=? AND expires>? AND replyMode IN ('mention','self') AND "+valid+
+   " AND EXISTS(SELECT 1 FROM room_agents WHERE id=p.agent AND device=?)"+
+   (d.shareHistory?" AND NOT EXISTS(SELECT 1 FROM agent_policy WHERE rid=p.rid AND policy<>'context')":"")+
+   " RETURNING shareHistory")
+   .bind(+d.shareHistory,id,uid,sid,d.agent,protocol,now,sec,proof).first();
+  if(!changed)fail("请确认设备、配对状态与群聊上下文权限。",403);
+  return Response.json({ok:true,shareHistory:!!changed.shareHistory})
+ }
  const runner=row.responder==='runner';
  if(op==='approve'||op==='accept'||(op==='check'&&d.responder!==undefined)){
   if(responderOf(d)!==row.responder)fail("连接端类型不一致。请重新核对后再确认。",409)
@@ -270,7 +288,7 @@ export async function relay(req:Request,env:any,op:string){
    "WHERE id=? AND session=? AND expires>? AND protocol=? AND (deadline IS NULL OR deadline<=?) "+
    "AND (p.responder='browser' OR (p.responder='runner' AND p.runnerState IN ('ready','working') AND p.seen>? AND ? IS NOT NULL)) "+
    "AND "+valid+eligible+" RETURNING id")
-   .bind(task,box,deadline,source,source,now,id,sid,now,protocol,now,now-30000,source,sec,...(auto?[source,source,source,now-90000,now]:[])).first();
+   .bind(task,box,deadline,source,source,now,id,sid,now,protocol,now,now-30000,source,sec,...(auto?[source,source,source,now-(persistent?600000:90000),now]:[])).first();
   if(!result)fail(auto?"提问已过期、重复、超出授权范围，或上一次提问尚未结束。":"请等待上一个请求结束",409);
   return Response.json({task,deadline})
  }

@@ -49,8 +49,9 @@ window.LinkAgents=(()=>{
     if(d.phase==='ended'){keeper.expire(key,v);return}
     if(!LinkReply.presence(v,d)){keeper.expire(key,v);return}
     v.expires=d.expires;v.restoring=false;v.accepted=accepted(d);v.lost=false;
+    v.historyAllowed=d.policy==='context';v.shareHistory=d.shareHistory===true;
     if(v.responder!=='runner'&&d.online===true&&v.accepted)pairedIds.push(key)
-   }catch{}
+   }catch{if(current()&&links.get(key)===v)v.lost=true}
   }));
   return {...local,paired:!!pairedIds.length,pairedIds}
  }
@@ -74,8 +75,10 @@ window.LinkAgents=(()=>{
  function pairCaption(caption,v){
   const state=v.restoring||v.lost?'正在重连':!v.accepted?'等待确认规范 v'+LinkProtocol.version:LinkReply.health(v);
   caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期':'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟')+' · '+state;
-  if(v.accepted&&LinkReply.automatic(v.replyMode)&&window.__linkReaderTick&&cloudSession?.readIfDue)
+  if(v.accepted&&!v.lost&&!v.restoring&&v.online&&LinkReply.automatic(v.replyMode)&&window.__linkReaderTick&&cloudSession?.readIfDue)
    caption.prepend('本机自动读取中 · ');
+  if(v.accepted&&LinkReply.automatic(v.replyMode)&&typeof v.shareHistory==='boolean')
+   caption.append(v.historyAllowed&&v.shareHistory?' · 附带群聊':' · 仅本次提问');
   if(v.notice&&v.notice!==state)caption.append(' · '+v.notice)
  }
  function supportsWake(link){
@@ -132,6 +135,16 @@ window.LinkAgents=(()=>{
   const hint=note('名称对全群可见。风格和篇幅保存在本机，按账号、群聊和助理区分。新的点名符合自动回复授权时，这些偏好会随问题发给配对 AI。请勿填写隐私或密钥。');
   hint.id='personaNotice';style.setAttribute('aria-describedby',hint.id);
   const error=note('');error.setAttribute('role','alert');error.hidden=true;
+  const link=links.get(a.id);
+  let share=link?.shareHistory,original=share;
+  const history=button('',()=>{share=!share;renderHistory()},'personaHistory','rpToggle');
+  history.setAttribute('role','switch');history.setAttribute('aria-label','附带近期群聊');
+  const detail=el('span','','rpCaption');
+  history.append(el('b','附带近期群聊'),detail,el('i','','rpTrack'));
+  function renderHistory(){
+   history.setAttribute('aria-checked',String(share));
+   detail.textContent=share?'自动回复时将本群近期文字'+(active.keyId?'解密后':'')+'交给此助理。超长时保留最近内容。':original?'保存后只发当前问题，并取消还没发出的任务。':'只转交当前点名，不附带历史。'
+  }
   const save=action('保存偏好',async()=>{
    if(!alive())return;
    try{
@@ -141,6 +154,17 @@ window.LinkAgents=(()=>{
      throw Error('助理或权限已变化，请返回重新确认。');
     const displayName=name.value.trim().normalize('NFC');
     if(!displayName||[...displayName].length>32||LinkProtocol.hasInvitation(displayName))throw Error('请填写 1 至 32 个字符的群内名称。');
+    if(share!==original){
+     if(links.get(a.id)!==link||link.shareHistory!==original)throw Error('配对已变化，请重新打开偏好。');
+     history.disabled=true;
+     try{
+      const result=await relay('history',{id:link.id,agent:a.id,shareHistory:share});
+      if(!result.ok||result.shareHistory!==share||links.get(a.id)!==link)throw Error('未能确认授权，请重新检查连接。');
+      link.shareHistory=original=share;
+      if(!alive())return;
+      renderHistory()
+     }finally{history.disabled=false}
+    }
     if(displayName!==a.name){
      await load({op:'rename',id:a.id,name:displayName});
      if(!alive())return;
@@ -153,7 +177,11 @@ window.LinkAgents=(()=>{
   const actions=el('div','','rpActions');
   actions.append(button('取消',center,'','agentText'),save);
   box.append(identity,nameLabel,name,heading,style,sizeRow,hint,error);
-  const link=links.get(a.id);
+  if(link?.accepted&&LinkReply.automatic(link.replyMode)){
+   if(link.lost||typeof share!=='boolean')box.append(note('暂时无法核对上下文授权，请恢复网络后重新打开。'));
+   else if(!link.historyAllowed)box.append(note('本群只允许转交当前问题。'));
+   else{renderHistory();box.append(history)}
+  }
   if(supportsWake(link)){
    box.append(wakeGuide());
    const help=el('details','','assistGuidelines');

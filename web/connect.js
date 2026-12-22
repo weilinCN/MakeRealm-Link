@@ -6,6 +6,7 @@
  const $=id=>document.getElementById(id);
  let link,pass='',task='',expires=0,phase='initial',active=false;
  let timer,clock,busy=false,failures=0,stopped=false,queued='';
+ let poll=null,lastCheck=0,recheck=false;
  let accepted=false,wantAccept=false;
  let sourceId=0,replyMode='',lastAutomatic=false,deadline=0;
  let persistent=false,localId='',revoking='',offline=false,channel;
@@ -99,7 +100,7 @@
   task='';sourceId=0;deadline=0;$('material').textContent='';$('draft').value='';count()
  }
  function end(title='连接已结束',description='本页已停止接收提问。再次连接时，请使用新的邀请链接。'){
-  stopped=true;clearTimeout(timer);clearInterval(clock);
+  stopped=true;clearTimeout(timer);clearInterval(clock);poll?.abort();
   for(const controller of controllers)controller.abort();
   pass='';link=null;expires=0;phase='ended';queued='';clearQuestion();notice();
   $('code').textContent='';
@@ -179,8 +180,7 @@
    heading(title||'本机已断开','已保存撤销请求。联网后保留或重新打开本页，系统会继续通知邀请方。')
   }else heading(title||'本页已断开','未能确认撤销，请让邀请方手动结束连接。')
  }
- async function post(op,body){
-  const ctrl=new AbortController();
+ async function post(op,body,ctrl=new AbortController()){
   const timeout=setTimeout(()=>ctrl.abort(),12000);
   if(op!=='stop')controllers.add(ctrl);
   try{
@@ -253,10 +253,11 @@
   if(!offline&&phase==='ready'){
    heading(reader?'自动读取中 · 助理已接入':'已连接',reader?
     (auto?'收到授权点名后调用原助理并自动回群。':'只接收邀请方提交的草稿任务。'):
-    '自动读取中。未检测到回复脚本，需原助理主动回答。');
+    '连接台在线，未检测到页内应答器。需原助理读取并回答，浏览器休眠时接收会暂停。');
    return
   }
-  heading(offline?(navigator.onLine?'正在重新连接':'等待网络恢复'):name,description)
+  if(offline)heading(navigator.onLine?'正在重新连接':'等待网络恢复','暂时无法确认连接状态。请保留本页，恢复后会重新核对授权。');
+  else heading(name,description)
  }
  function connection(lost){
   if(stopped)return;
@@ -275,7 +276,7 @@
   clearTimeout(timer);
   if(!pass||stopped||busy)return;
   const idle=persistent&&['ready','away','paused'].includes(phase);
-  timer=setTimeout(check,failures?Math.min(45000,1800*2**failures):accepted&&phase==='ready'?(replyMode==='manual'?2200:1200):phase==='question'?1400:document.hidden?5000:idle?3200:1800)
+  timer=setTimeout(check,failures?Math.min(15000,1800*2**failures):accepted&&phase==='ready'?(replyMode==='manual'?2200:1200):phase==='question'?1400:document.hidden?5000:idle?3200:1800)
  }
  function setBusy(on,submitting=false){
   busy=on;active=on&&submitting;
@@ -286,9 +287,10 @@
   if(error?.status===410||!persistent&&[401,403,404].includes(error?.status)){ended();return}
   failures=Math.min(5,failures+1);connection(true)
  }
- async function current(){
+ async function current(signal){
   if(!localId)return !stopped;
   const [pending,saved]=await Promise.all([store.keys('peer-stop'),store.keys('peer')]);
+  if(signal?.aborted)return false;
   if(pending.includes(localId)||!saved.includes(localId)){
    if(!stopped)ended('本机已断开','此连接已由其他页面移除。');
    return false
@@ -298,11 +300,19 @@
  async function check(manual=false){
   if(!pass||busy||stopped||!tick())return;
   clearTimeout(timer);setBusy(true);
+  // Fetch timeouts alone cannot recover a frozen storage transaction. Race
+  // each read, never a write, and discard late results after suspension.
+  if(lastCheck&&Date.now()-lastCheck>20000&&!offline)connection(true);
+  const ctrl=poll=new AbortController();
+  lastCheck=Date.now();
+  const timeout=setTimeout(()=>ctrl.abort(),15000);
+  const cancelled=new Promise((_,reject)=>ctrl.signal.addEventListener('abort',()=>reject(Error('check interrupted')),{once:true}));
+  const read=operation=>Promise.race([operation,cancelled]);
   try{
-   if(!await current())return;
+   if(!await read(current(ctrl.signal))||ctrl.signal.aborted)return;
    const ack=sourceId&&task&&receipt?{received:task,receipt}:{};
-   const data=await post('check',{pass,...ack,...(reader&&accepted?{reader:true}:{})});
-   if(stopped)return;
+   const data=await read(post('check',{pass,...ack,...(reader&&accepted?{reader:true}:{})},ctrl));
+   if(stopped||ctrl.signal.aborted)return;
    if(data.phase==='ended'){ended();return}
    if(!matches(data))return changed();
    if(!['waiting','protocol','ready','question','answered','paused'].includes(data.phase))throw Error();
@@ -330,9 +340,9 @@
     if(!fresh&&source!==sourceId)return changed();
     if(fresh){
      let text;
-     try{text=await PairWire.decrypt(link.secret,data.box)}
-     catch{return disconnect('无法读取提问','请让邀请方重新生成连接。没有提交任何回复。')}
-     if(stopped||!tick())return;
+     try{text=await read(PairWire.decrypt(link.secret,data.box))}
+     catch(e){if(ctrl.signal.aborted)throw e;return disconnect('无法读取提问','请让邀请方重新生成连接。没有提交任何回复。')}
+     if(stopped||ctrl.signal.aborted||!tick())return;
      if(typeof text!=='string'||!text.trim())throw Error();
      clearQuestion();task=data.task;sourceId=source;
      deadline=Number.isSafeInteger(data.deadline)?data.deadline:Date.now()+90000;
@@ -352,8 +362,10 @@
    if(data.phase==='question')dispatch()
   }catch(e){handle(e)}
   finally{
+   clearTimeout(timeout);poll=null;
    const requested=queued;queued='';setBusy(false);
-   if(wantAccept&&!failures&&phase==='protocol'&&!stopped)acceptProtocol();
+   if(recheck){recheck=false;check()}
+   else if(wantAccept&&!failures&&phase==='protocol'&&!stopped)acceptProtocol();
    else if(requested&&requested===task&&!failures&&!stopped)submit();
    else if(wantAccept){wantAccept=false;consent();schedule()}
    else schedule()
@@ -370,7 +382,7 @@
    if(!matches(data))return changed();
    if(!tick())return;
    $('code').textContent=String(data.code);
-   show('waiting');clock=setInterval(tick,1000)
+   show('waiting');clock=setInterval(watch,1000)
   }catch{
    if(!stopped)end('申请未完成','请检查网络，或让邀请方重新生成一次性链接。此页不会重复申请。')
   }finally{setBusy(false);schedule()}
@@ -429,10 +441,19 @@
  $('refresh').onclick=()=>check(true);
  $('declineProtocol').onclick=()=>disconnect('已拒绝并断开');
  $('stop').onclick=()=>disconnect();
- function wake(){
-  clearTimeout(timer);
-  if(pass&&!stopped&&!busy)check();else schedule()
+ function watch(){
+  if(!stopped&&tick()&&Date.now()-lastCheck>20000&&navigator.onLine!==false)wake()
  }
+ function wake(){
+  if(!pass||stopped)return;
+  const elapsed=Date.now()-lastCheck;
+  if(elapsed>20000&&!offline&&!active)connection(true);
+  if(poll&&(elapsed>15000||offline)){
+   recheck=true;poll.abort()
+  }else if(!busy)check()
+ }
+ document.addEventListener('resume',wake);
+ addEventListener('focus',()=>{if(offline||Date.now()-lastCheck>5000)wake()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)schedule();else wake()});
  addEventListener('online',()=>{
   clearTimeout(retry);retry=null;backoff=0;flushStops();wake()
@@ -499,7 +520,7 @@
    persistent=true;localId=id;pass=item.pass;link={secret:item.secret};replyMode=item.replyMode;
    accepted=item.version===LinkProtocol.version;expires=Number.MAX_SAFE_INTEGER;
    $('scopeLine').textContent=modes[replyMode][0]+' · '+id.slice(-6);
-   show('verifying');tick();clock=setInterval(tick,1000);check()
+   show('verifying');tick();clock=setInterval(watch,1000);check()
   }catch{
    end('无法恢复连接','仅限原来的浏览器。若已断开、清理过数据或更换了设备，请让邀请方重新发起连接。')
   }
