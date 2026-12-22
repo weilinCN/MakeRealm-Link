@@ -16,6 +16,8 @@ import webview
 from aiohttp import web
 import agent_bridge
 import server
+import window_frame
+from tray_host import ChatInstance, TrayHost
 
 HOME = Path(os.environ['LOCALAPPDATA']) / 'MakeRealmLink' / 'Realtime'
 LOCAL = 'http://127.0.0.1:8765'
@@ -68,7 +70,9 @@ class _FloatingWindow:
     def __init__(self, form, owner):
         from System.Windows.Forms import Timer
         self.form, self.owner = form, owner
+        self.frame = owner._frame
         self.saved = self.current = None
+        self._pending = None
         self.changing = self.queued = False
         self._flight, self._radius = None, 0
         self._timer = Timer()
@@ -79,6 +83,8 @@ class _FloatingWindow:
         # normal sign-in page inside the borderless collapsed window.
         form.webview.NavigationStarting += self._navigation
         form.Move += self._moved
+        form.Resize += self._visibility
+        form.VisibleChanged += self._visibility
         if hasattr(form, 'DpiChanged'):
             form.DpiChanged += self._moved
 
@@ -101,6 +107,19 @@ class _FloatingWindow:
         # Window.Region replaces and disposes the old managed region.
         self.form.Region = _rounded_region(self.form.Width, self.form.Height, self._radius)
 
+    def _settled(self):
+        # The active chat stays in its original WebView. Only the public
+        # brand and anonymous unread count appear on the alpha surface.
+        if self.frame and self.current and self.current[0] == 'mini':
+            if not self.frame.StartCapsule() and self.form.Region is None:
+                self.form.Region = _rounded_region(self.form.Width, self.form.Height, self._radius)
+
+    def reveal(self):
+        if self.frame and self.frame.IsLayered:
+            self.frame.EndCapsule()
+            f = self.form
+            f.Region = _rounded_region(f.Width, f.Height, self._radius)
+
     def _glide(self, bounds, radius, duration, restoring=False):
         # The WinForms timer never blocks WebView2. A new action starts at the
         # actual edges, even if the user interrupted the previous transition.
@@ -114,6 +133,9 @@ class _FloatingWindow:
     def _step(self, sender, args):
         if not self._flight or self.changing:
             return
+        if self._parked():
+            self._visibility(sender, args)
+            return
         began, duration, start, end, restoring = self._flight
         t = min(1.0, (monotonic() - began) / duration)
         if t >= 1:
@@ -126,14 +148,30 @@ class _FloatingWindow:
         self.changing = True
         try:
             self._shape((left, top, right - left, bottom - top), radius)
+            if t >= 1:
+                self._settled()
         except Exception:
             self.restore()
         finally:
             self.changing = False
 
+    def _parked(self):
+        from System.Windows.Forms import FormWindowState
+        return not self.form.Visible or self.form.WindowState == FormWindowState.Minimized
+
+    def _visibility(self, sender, args):
+        if self.changing or not self.current or self.form.IsDisposed:
+            return
+        if self._parked():
+            if self._flight:
+                self._pending = ('full', *self.current[1:]) if self._flight[-1] else self.current
+                self._cancel()
+        elif self._pending:
+            self._moved(sender, args)
+
     def _moved(self, sender, args):
         # Re-anchor after Windows has finished moving the window across monitors.
-        if not self.current or self.changing or self.queued:
+        if not self.current or self.changing or self.queued or self._flight or self._parked():
             return
         from System import Action
         self.queued = True
@@ -142,18 +180,22 @@ class _FloatingWindow:
     def _reflow(self):
         from System.Windows.Forms import FormWindowState
         self.queued = False
-        if self.current and self.form.WindowState == FormWindowState.Normal:
+        if (self.current and not self._flight and self.form.Visible and
+                self.form.WindowState == FormWindowState.Normal):
             try:
-                self.apply(*self.current)
+                self.apply(*(self._pending or self.current))
             except Exception:
                 self.restore()
 
     def restore(self):
         self._cancel()
+        self._pending = None
         if not self.saved:
             return
         from System.Windows.Forms import FormWindowState, Screen
         f = self.form
+        if self.frame:
+            self.frame.EndCapsule()
         bounds, state, style, minimum, pinned, region, zoom, enabled = self.saved
         self.changing = True
         f.SuspendLayout()
@@ -161,6 +203,8 @@ class _FloatingWindow:
             f.WindowState = FormWindowState.Normal
             f.Region = region
             f.FormBorderStyle = style
+            if self.frame:
+                self.frame.Compact(False)
             f.MinimumSize = minimum
             # A monitor may have been disconnected while the window was small.
             if not any(s.WorkingArea.IntersectsWith(bounds) for s in Screen.AllScreens):
@@ -181,7 +225,14 @@ class _FloatingWindow:
         from System.Windows.Forms import FormBorderStyle, FormWindowState, Screen
         self._cancel()
         f = self.form
+        # An alert and its timeout must never bring a hidden chat to the front.
+        # Fold these events into one final geometry for the next explicit show.
+        if self.saved and self._parked():
+            self._pending = (state, corner, pin, size)
+            return
+        self._pending = None
         screen = Screen.FromHandle(f.Handle).WorkingArea
+        self.reveal()
         if state == 'full':
             if glide and self.saved:
                 bounds, mode = self.saved[:2]
@@ -209,6 +260,8 @@ class _FloatingWindow:
         try:
             f.WindowState = FormWindowState.Normal
             f.MinimumSize = Size.Empty
+            if self.frame and not self.frame.IsFloating:
+                self.frame.Compact(True)
             f.FormBorderStyle = getattr(FormBorderStyle, 'None')
             settings.IsZoomControlEnabled = False
             f.webview.ZoomFactor = 1.0
@@ -224,6 +277,8 @@ class _FloatingWindow:
         finally:
             f.ResumeLayout(True)
             self.changing = False
+        if not glide:
+            self._settled()
 
 
 def _amsi_scan(data: bytes) -> str:
@@ -299,7 +354,9 @@ def _chat_page(url, home):
 
 
 class Desktop:
-    def __init__(self, home):
+    def __init__(self, home, instance=None):
+        self._instance = instance
+        self._tray = self._frame = self._updates = None
         self.home = home
         self._busy = threading.Lock()
         self._scanning = threading.Lock()
@@ -309,7 +366,96 @@ class Desktop:
     def _bind_bridge(self):
         # WinForms invokes before_show on the UI thread, ahead of the first
         # WebView2 navigation. Login redirects can load without Python access.
-        window.native.webview.NavigationStarting += self._navigating
+        form = window.native
+        form.webview.NavigationStarting += self._navigating
+        form.webview.NavigationCompleted += self._loaded
+        if self._instance:
+            self._tray = TrayHost(form, self._instance, self._restore_from_tray, self._show_updates)
+        self._frame = window_frame.install(form, self._caption, background=self._tray is not None)
+        if self._tray:
+            from desktop_updates import Updates
+            self._updates = Updates(HOME, form, self._frame, self._tray, startup=self.home == CLOUD)
+            self._updates.bind()
+
+    def _show_updates(self):
+        if self._updates:
+            self._updates.show()
+
+    def _trusted_view(self):
+        view = window.native.webview
+        if view.Source and _chat_page(str(view.Source.AbsoluteUri), self.home):
+            return view.CoreWebView2
+
+    def _loaded(self, sender, args):
+        view = self._trusted_view()
+        if view and args.IsSuccess and self._frame:
+            code = (BASE / 'desktop' / 'shell.js').read_text(encoding='utf8')
+            view.ExecuteScriptAsync(code)
+        elif self._frame:
+            self._frame.Page(False, False, 0)
+
+    def _restore_from_tray(self):
+        if self._floating and self._floating.saved:
+            self._floating.restore()
+        self._caption('restore')
+
+    def _caption(self, name):
+        # These commands come only from the local WinForms controls. No
+        # arbitrary text, URL, native handles or generic execute entry point.
+        if name == 'menu' and self._tray:
+            self._tray.menu()
+            return
+        if name == 'updates':
+            self._show_updates()
+            return
+        scripts = {
+            'float': "if(!document.documentElement.dataset.float) window.FloatLink?.toggle()",
+            'expand': "if(document.documentElement.dataset.float==='mini') document.getElementById('floatExpand')?.click()",
+            'restore': """if(document.documentElement.dataset.float){
+              document.getElementById(document.documentElement.dataset.float==='open'?
+              'floatRestore':'floatRestoreMini')?.click()}""",
+        }
+        pointer = name.endswith('-pointer') or name == 'float'
+        name = name.removesuffix('-pointer')
+        view = self._trusted_view()
+        if view and name in scripts:
+            # Wake the WebView before triggering its normal button. Opening
+            # a hidden page synchronously would bypass its motion preference.
+            inactive = self._floating and self._frame and self._frame.IsLayered
+            if inactive:
+                self._floating.reveal()
+            cue = "document.documentElement.toggleAttribute('data-link-pointer',%s);" % (
+                'true' if pointer else 'false')
+            invoke = scripts[name]
+            if inactive:
+                invoke = "requestAnimationFrame(()=>{%s});" % invoke
+            view.ExecuteScriptAsync(cue + invoke)
+
+    def desktop_state(self, dark, ready, count):
+        """Theme and an aggregate unread count. Never accept window commands."""
+        if (not self._frame or type(dark) is not bool or type(ready) is not bool or
+                type(count) is not int or not 0 <= count <= 100 or not self._chat()):
+            return False
+        from System import Action
+        def update():
+            if self._trusted_view():
+                self._frame.Page(dark, ready, count if ready else 0)
+                if self._updates and self._updates.sheet:
+                    self._updates.sheet.render(self._updates.model())
+        window.native.BeginInvoke(Action(update))
+        return True
+
+    def park_float(self):
+        """Only the expanded, trusted chat surface can put itself in the tray."""
+        if not self._tray or not self._floating or not self._chat():
+            return False
+        from System import Action
+        def park():
+            mode = self._floating.current
+            if mode and mode[0] == 'open' and self._trusted_view():
+                window.native.Close()
+        window.native.BeginInvoke(Action(park))
+        return True
 
     def _navigating(self, sender, args):
         try:
@@ -524,6 +670,8 @@ def _check_floating():
                         state=str(form.WindowState), can_zoom=form.webview.CoreWebView2.Settings.IsZoomControlEnabled,
                         style=str(form.FormBorderStyle), pinned=form.TopMost, scale=form._scale,
                         area=(s.X, s.Y, s.Width, s.Height), zoom=form.webview.ZoomFactor,
+                        caption=form.webview.Top, client=(form.ClientSize.Width, form.ClientSize.Height),
+                        view=(form.webview.Width, form.webview.Height),
                         round=bool(region and region.IsVisible(b.Width//2, b.Height//2) and not region.IsVisible(0, 0)))
         form.Invoke(Action(read))
         return data
@@ -544,6 +692,9 @@ def _check_floating():
     form = window.native
     form.Invoke(Action(prepare))
     before = inspect()
+    if getattr(sys, 'frozen', False) and (before['caption'] < 30 or
+            not window.evaluate_js("!!(window.__linkFrameReady && window.pywebview.api.desktop_state)")):
+        return False
     for state, corner, pin, size in [('mini', 'br', True, 'medium'), ('mini', 'tl', False, 'small'),
                                      ('mini', 'bl', True, 'large'), ('alert', 'bl', False, 'large'),
                                      ('open', 'tr', True, 'small'), ('open', 'br', True, 'medium'),
@@ -562,6 +713,7 @@ def _check_floating():
             return actual == before
         expected = _float_bounds(before['area'], before['scale'], state, corner, size)
         if (actual['rect'] != expected or actual['pinned'] != pin or not actual['round']
+                or actual['caption'] != 0 or actual['client'] != expected[2:] or actual['view'] != expected[2:]
                 or actual['style'] != 'None' or actual['minimum'] != (0, 0) or actual['can_zoom']):
             return False
         for _ in range(30):
@@ -597,6 +749,24 @@ def main(check=False, float_test=False):
         alert('无法打开默认浏览器。请在浏览器中打开临时协助页面。\n\n' + DESK)
         return 4
     HOME.mkdir(parents=True, exist_ok=True)
+    instance = None
+    if not check:
+        try:
+            instance = ChatInstance(HOME)
+        except OSError:
+            alert('无法访问本机窗口。请稍后重新打开 MakeRealm Link。')
+            return 1
+        if not instance.primary:
+            return 0
+    try:
+        return _chat_main(check, float_test, instance)
+    finally:
+        if instance:
+            instance.close()
+
+
+def _chat_main(check, float_test, instance):
+    global window
     try:
         home = address((HOME/'endpoint.txt').read_text(encoding='utf8'))
     except (OSError, ValueError):
@@ -618,10 +788,11 @@ def main(check=False, float_test=False):
     if float_test:
         home = mock[0]
     webview.settings['ALLOW_DOWNLOADS'] = True
-    bridge = Desktop(home)
+    window_frame.dpi_aware()
+    bridge = Desktop(home, instance)
     window = webview.create_window(TITLE, home, js_api=bridge, hidden=check, focus=not float_test,
                                    width=1050, height=750,
-                                   min_size=(380,520), background_color='#f5f5f7')
+                                   min_size=(380,520), shadow=False, background_color='#f5f5f7')
     window.events.before_show += bridge._bind_bridge
     passed = threading.Event()
     def verify():
@@ -630,8 +801,14 @@ def main(check=False, float_test=False):
                 if _check_floating():
                     passed.set()
                 return
+            # pywebview starts this callback before it constructs the form.
+            # Do not evaluate the native state until the document is ready.
             for _ in range(80):
-                if window.evaluate_js("!!(document.querySelector('#register') && window.pywebview?.api?.ask && !document.querySelector('#access').hidden)"):
+                if not window.evaluate_js("!!(document.querySelector('#register') && window.pywebview?.api?.ask && !document.querySelector('#access').hidden)"):
+                    stop.wait(.1)
+                    continue
+                if ((bridge._frame is None and not getattr(sys, 'frozen', False)) or
+                        (bridge._frame is not None and window.evaluate_js("window.__linkFrameReady===true"))):
                     passed.set()
                     break
                 stop.wait(.1)

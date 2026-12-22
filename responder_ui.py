@@ -198,6 +198,8 @@ def document():
 
 def launch(test=False):
     import webview
+    import window_frame
+    window_frame.dpi_aware()
 
     with tempfile.TemporaryDirectory(prefix='LinkRunner-', ignore_cleanup_errors=True) as folder:
         profile = Profile(root=Path(folder) / 'profile' if test else None).acquire()
@@ -209,7 +211,7 @@ def launch(test=False):
             webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = False
             win = webview.create_window('通用应答器 · MakeRealm Link', html=html, js_api=controls,
                                         hidden=test, focus=not test, width=570, height=744,
-                                        min_size=(374, 510), background_color='#f2f5f9')
+                                        min_size=(374, 510), shadow=False, background_color='#f2f5f9')
 
             def restrict(sender, args):
                 # WebView2 represents NavigateToString as an internal data URL.
@@ -220,6 +222,7 @@ def launch(test=False):
             def bind():
                 view = win.native.webview
                 view.NavigationStarting += restrict
+                window_frame.install(win.native, dark=win.native.is_dark_theme())
                 if hasattr(view, 'AllowExternalDrop'):
                     view.AllowExternalDrop = False
 

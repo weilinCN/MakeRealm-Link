@@ -13,7 +13,7 @@ if($LASTEXITCODE){throw "Use official CPython 3.12 x64."}
 if ($LASTEXITCODE){throw "Portable build failed"}
 Copy-Item "$PSScriptRoot/../THIRD_PARTY_NOTICES.txt" "$Out\THIRD_PARTY_NOTICES.txt" -Force
 $compiler="$env:SystemRoot/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32icon:$PSScriptRoot\..\Link.ico" "/resource:$Out\MakeRealmLink.exe,program" "/resource:$Out\THIRD_PARTY_NOTICES.txt,notices" "/out:$Out\MakeRealmLink-Setup.exe" "$PSScriptRoot\Setup.cs"
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/win32manifest:$PSScriptRoot\window.manifest" "/win32icon:$PSScriptRoot\..\Link.ico" "/resource:$Out\MakeRealmLink.exe,program" "/resource:$Out\THIRD_PARTY_NOTICES.txt,notices" "/out:$Out\MakeRealmLink-Setup.exe" "$PSScriptRoot\Setup.cs"
 if($LASTEXITCODE){throw "Installer build failed"}
 Get-FileHash "$Out\MakeRealmLink.exe","$Out\MakeRealmLink-Setup.exe" | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} | Set-Content -Encoding ascii "$Out\SHA256SUMS.txt"
 

@@ -36,7 +36,52 @@ data directory and a hidden WebView2 window. Exit codes: 0 success,
 Run MakeRealmLink.exe --float-test for a separate hidden WebView2 check on
 a temporary loopback port. Use python -m unittest discover -s tests -p
 "test_desk_native.py" to exercise the browser entry without opening a browser.
-Both PE file versions and the installer's display version should match 2.14.1.
+Both PE versions should be 2.15.0.0, with display version 2.15.0.
+
+Desktop regression checks
+=========================
+Use an interactive Windows test session. From the repository root in PowerShell:
+
+    .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+    .\build\test-update.ps1
+    New-Item -ItemType Directory -Force -Path .\dist | Out-Null
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:library /platform:x64 /codepage:65001 /out:dist\LinkFrame.dll desktop\Frame.cs desktop\Caption.cs desktop\Capsule.cs
+    .\.venv\Scripts\python.exe tests\windows-lifecycle.py
+
+The installer tests exercise a disposable installation with test registration,
+shortcuts and launch targets. Optionally pass -PriorProgram, -PriorSetup and
+-NewProgram paths to compare the real embedded payloads. The lifecycle test
+opens a temporary local window and checks tray restore, drafts, theme, scaling
+and the bundled update view. It uses the signed manifest in download. The
+packager compiles its own copy of LinkFrame.dll from source on every build.
+
+Desktop update publication
+==========================
+Set the same release number in build/version.txt, build/Setup.cs and
+update_feed.py. Build into an empty directory. Verify the tests and installer
+payload, then use the release key documented below. Example for a maintainer
+who already has that key:
+
+    .\build\sign-preview.ps1 -File .\dist\MakeRealmLink-Setup.exe
+    .\build\write-feed.ps1 -Directory .\dist -Notes @('One change.', 'Another change.')
+
+Publish MakeRealmLink-Setup.exe, its .sig and .pub, windows-update.json
+and windows-update.json.sig in download together. Update the installer entry
+in download/SHA256SUMS.txt, keeping the archive entries. Never reformat the
+signed JSON. Compare public files with the checked local bytes. For a fork,
+configure the pinned key and distribution path in update_feed.py and the
+fingerprint in write-feed.ps1 before building. Only the signed version
+listing is checked at launch, and the user can turn that check off.
+
+Chat closes to the tray. Use the tray Exit command for manual installation.
+The installed app only runs --update-installed after a user requests restart.
+The installer waits up to 30 seconds for the current installation to exit
+normally. It refuses same-version and older automatic updates. --update-only
+is for an explicitly authorized existing installation and does not restart.
+Handled replacement errors trigger rollback. Code 15 means recovery files
+were kept after rollback failed. Code 16 means the replacement succeeded
+but Windows could not start the app. Keep the user's data outside the
+program directory. There is no guarantee of recovery after power loss.
 
 Preview signature
 =================

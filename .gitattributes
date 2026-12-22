@@ -1,3 +1,5 @@
 download/*.exe binary
 download/*.exe.sig binary
 download/*.exe.pub binary
+download/windows-update.json -text
+download/windows-update.json.sig binary
