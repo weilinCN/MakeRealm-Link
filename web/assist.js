@@ -135,7 +135,7 @@ window.Assist=(()=>{
    return (m.ai?'AI · ':'')+name+'  '+m.text.trim()
   })
  }
- function preferences(roomId,canQuote){
+ function preferences(roomId){
   const key=roomId?'mrl.reply.v1.'+me.id+'.'+roomId:'';
   let saved;
   try{if(key)saved=JSON.parse(localStorage.getItem(key))}catch{}
@@ -147,7 +147,7 @@ window.Assist=(()=>{
    const item=el('label',label),control=el('select');
    control.id='reply'+id;control.setAttribute('aria-label',label);
    for(const [name,value=name] of options.map(x=>Array.isArray(x)?x:[x])){
-    const entry=new Option(name,value);entry.disabled=value==='quote'&&!canQuote;control.add(entry);
+    const entry=new Option(name,value);control.add(entry);
     if(value===saved?.[id]&&!entry.disabled)control.value=value
    }
    item.append(control);grid.append(item);return control
@@ -181,7 +181,7 @@ window.Assist=(()=>{
   box.ontoggle=()=>{if(box.open)LinkMotion.animate(settings,[{opacity:.4,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],210)};
   return {box,instructions,mode,update}
  }
- function promptEditor({context=false,question='',encrypted=false,roomId,material='',canQuote=false,paired=()=>false}={}){
+ function promptEditor({context=false,question='',encrypted=false,roomId,material='',paired=()=>false}={}){
   const box=el('div','','assistPlan'),tabs=el('div','','assistChoices');
   tabs.setAttribute('role','group');tabs.setAttribute('aria-label','起草任务');
   const text=el('textarea');text.id='assistText';text.rows=3;text.maxLength=8000;
@@ -203,7 +203,7 @@ window.Assist=(()=>{
    e.preventDefault();tabs.children[next].focus();tabs.children[next].click()
   };
   text.value=prompts[0];setTask(material?1:0);
-  const prefs=preferences(roomId,canQuote);
+  const prefs=preferences(roomId);
   const head=el('div','','assistLine'),label=el('label','提示词');label.htmlFor=text.id;
   head.append(label);box.append(tabs,head,text);
   const quote=el('textarea');
@@ -321,7 +321,12 @@ window.Assist=(()=>{
    sheet.replaceChildren(hero.header,actions)
   }
   const requested=preferredAgentId!=null,summary=Object.hasOwn(options,'material'),requiresConsent=requested||summary;
-  const original=()=>requested&&options.replyTo?.roomId===rid&&options.replyTo.mentionId===preferredAgentId?
+  // Delivery links a draft locally. Never add the selected message to the AI prompt.
+  const targets=el('select');targets.id='replyTarget';
+  const byId=new Map();
+  const eligible=m=>m.roomId===rid&&!m.locked&&(m.text||m.file);
+  const original=()=>!requested?messages.find(m=>eligible(m)&&m.id===byId.get(targets.value)):
+   options.replyTo?.roomId===rid&&options.replyTo.mentionId===preferredAgentId?
    messages.find(m=>m.id===options.replyTo.id&&m.roomId===rid&&m.mentionId===preferredAgentId&&!m.locked&&m.text===question):null;
   if(requested&&(typeof question!=='string'||!question.trim())){
    unavailable('没有可回应的提问','请从群聊中选择一条发给本机助理的问题。');return
@@ -378,7 +383,28 @@ window.Assist=(()=>{
   const modeLabel=el('label','起草方式');modeLabel.htmlFor=picker.id;
   modes.append(modeLabel,picker);modes.hidden=picker.options.length<2;
   const plan=promptEditor({context:room.policy==='context',question:requested?question:'',encrypted:!!active.keyId,
-   roomId:rid,material:summary?options.material:'',canQuote:!!original(),paired:()=>source()?.provider==='paired'});
+   roomId:rid,material:summary?options.material:'',paired:()=>source()?.provider==='paired'});
+  const targetRow=el('div','','assistModes'),targetLabel=el('label','引用消息');
+  targetLabel.htmlFor=targets.id;
+  const targetHint=el('p','','assistHint');
+  targetRow.append(targetLabel,targets);
+  if(!requested){
+   for(const m of [...messages].reverse()){
+    if(!eligible(m))continue;
+    const key=String(m.id);
+    byId.set(key,m.id);
+    targets.add(new Option((m.agentName||display(m.user))+' · '+(m.text||m.file?.name||'附件').replace(/\s+/g,' ').slice(0,72),key))
+   }
+   const current=state().reply;
+   if(current&&byId.has(String(current.id)))targets.value=String(current.id);
+   else {
+    targets.insertBefore(new Option(byId.size?'请选择要引用的消息':'本群暂无可引用的消息',''),targets.firstChild);
+    targets.value=''
+   }
+   targets.disabled=!byId.size;
+   const prefs=plan.box.querySelector('.assistPrefs');
+   prefs.after(targetRow,targetHint)
+  }
   const status=statusNode();
   const answer=el('textarea');answer.id='prompt';answer.rows=2;answer.autocomplete='off';answer.spellcheck=false;
   const label=el('label','回复草稿','assistAnswerTitle');label.htmlFor=answer.id;
@@ -427,7 +453,11 @@ window.Assist=(()=>{
     }
     const s=state();
     const reply=plan.mode()==='quote'?original():null;
-    if(plan.mode()==='quote'&&!reply){report(status,'找不到原问题，请先切换交付方式。',true);return}
+    if(plan.mode()==='quote'&&!reply){
+     report(status,requested?'原问题不可用，请返回群聊重新选择。':byId.size?'请先选择一条可用的引用消息。':'本群暂无可引用的消息，请先选择「填入草稿」。',true);
+     if(!requested&&!targets.disabled)targets.focus();
+     return
+    }
     if(s.reply&&s.reply.id!==reply?.id&&!confirm('是否替换聊天框原有的引用状态？'))return;
     let agent=signed;
     if(agent&&s.file){
@@ -485,6 +515,8 @@ window.Assist=(()=>{
    run.disabled=working||disconnected||(requiresConsent&&!allow.checked);
    copy.disabled=working||(requiresConsent&&!allow.checked);
    run.textContent=working?'处理中…':run.dataset.ready?'重新起草':a?'让助理起草':'用 Codex 起草';
+   targetRow.hidden=targetHint.hidden=plan.mode()!=='quote';
+   targetHint.textContent=byId.size?'只在聊天框中引用，不会把所选消息附加到提示词。':'本群暂无可引用的消息，可先选择「填入草稿」。';
    accept.disabled=working||!answer.value.trim();
    accept.textContent={draft:'填入聊天框',quote:'引用并填入',copy:'复制草稿'}[plan.mode()];
    accept.className=accept.disabled?'secondary':'primary';
