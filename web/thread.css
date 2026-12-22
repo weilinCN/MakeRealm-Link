@@ -1,0 +1,51 @@
+/* A single quiet ruler in the reserved right gutter, outside the live log. */
+#threadRail{
+ --ruler:#233448;--copper:#aa5b30;--paper:#fffffff2;
+ position:absolute;right:9px;width:32px;z-index:2;
+ border-radius:14px;cursor:pointer;user-select:none;touch-action:manipulation;
+ color:var(--ruler);font-variant-numeric:tabular-nums
+}
+[data-theme=dark] #threadRail{--ruler:#dce7f2;--copper:#f2b387;--paper:#222932fa}
+#threadRail:focus-visible{outline:2px solid var(--copper);outline-offset:1px}
+#threadRail .threadTrack{display:flex;flex-direction:column;height:100%}
+#threadRail .threadMark{
+ flex:1;position:relative;display:flex;align-items:center;justify-content:flex-end;
+ padding-right:7px;opacity:.27;transition:opacity .15s,color .15s,transform .2s var(--ease)
+}
+#threadRail .threadMark::before{
+ content:"";width:var(--length);height:1.5px;background:currentColor;
+ border-radius:2px;transform-origin:100% 50%;transition:transform .21s var(--ease);box-sizing:border-box
+}
+#threadRail .threadMark.ai::before{width:8px;height:8px;background:none;border:1.5px solid currentColor;border-radius:50%}
+#threadRail .threadMark.image::before{
+ width:12px;height:9px;border-radius:2px;background:none;border:1px solid currentColor
+}
+#threadRail .threadMark.image::after{
+ content:"";position:absolute;right:9px;width:8px;height:5px;background:currentColor;
+ clip-path:polygon(0 100%,30% 36%,48% 64%,70% 0,100% 100%);margin-top:1px
+}
+#threadRail :is(.ai,.image){opacity:.52}
+#threadRail .threadMark.inView{opacity:.91}
+#threadRail .threadMark.adjacent{opacity:.68;transform:translateX(-2px)}
+#threadRail .threadMark.chosen{opacity:1;color:var(--copper);transform:translateX(-4px)}
+#threadRail .threadMark.chosen.line::before{transform:scale(1.55,1.4)}
+#threadRail .threadTip{
+ pointer-events:none;position:absolute;right:calc(100% + 6px);width:214px;
+ padding:10px 13px 11px;border-radius:14px;transform:translateY(-50%);
+ color:var(--ruler);background:var(--paper);backdrop-filter:blur(18px);
+ box-shadow:0 0 0 1px var(--line),0 4px 18px #13233714;
+ font-size:13px;line-height:18px;transition:top .1s var(--ease)
+}
+#threadRail .threadTip>div:first-child{display:flex;align-items:baseline;gap:10px;font-size:12px}
+#threadRail .threadTip time{margin-left:auto;color:var(--dim);white-space:nowrap;font-size:11px}
+#threadRail .threadTip b{font-weight:600;color:var(--copper)}
+#threadRail .threadTip :is(b,.threadSnippet){white-space:nowrap;text-overflow:ellipsis;overflow:hidden;unicode-bidi:plaintext}
+@media (prefers-reduced-motion:reduce){#threadRail :is(.threadMark,.threadTip),#threadRail .threadMark::before{transition:none}}
+.still #threadRail :is(.threadMark,.threadTip),.still #threadRail .threadMark::before{transition:none}
+@media(max-width:760px){#threadRail{display:none}}
+@media(forced-colors:active){
+ #threadRail .threadMark{color:CanvasText}
+ #threadRail .threadMark.chosen{color:Highlight}
+ #threadRail .line::before{border-bottom:1px solid currentColor}
+ #threadRail .threadTip{background:Canvas;border:1px solid CanvasText}
+}

@@ -1,0 +1,90 @@
+/* The avatar lives inside the existing, size-constrained avatar frame. */
+.avatar>img{width:100%;height:100%;display:block;object-fit:cover;min-width:0;min-height:0}
+[data-theme=dark] .avatar:not(.bot):has(>img){filter:none}
+dialog:has(#profileForm){
+ width:min(446px,96vw);max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px);scrollbar-width:thin;
+ background:var(--sheet);border-radius:30px;isolation:isolate;
+}
+dialog:has(#profileForm) header{padding:14px 17px 7px 24px;background:transparent;backdrop-filter:none;position:relative}
+dialog:has(#profileForm) header h3{font-size:17px;font-weight:620}
+dialog:has(#profileForm) header button{color:var(--dim)}
+#panel:has(#profileForm){padding:0 26px 24px}
+#profileForm{display:grid;grid-template-columns:minmax(0,1fr);gap:15px;position:relative}
+.pf-preview{display:flex;flex-direction:column;align-items:center;gap:9px;padding-top:0}
+.pf-window{
+ --diameter:clamp(96px,15dvh,130px);
+ flex:none;width:var(--diameter);height:var(--diameter);
+ box-shadow:0 0 0 3px var(--rim),0 9px 26px -6px #0d285f32;
+ transition:width .25s var(--ease),height .25s var(--ease);
+ border-radius:50%;position:relative;
+}
+.pf-window .avatar,.pf-crop{width:100%;height:100%;border-radius:50%;font-size:calc(var(--diameter)*.4);font-weight:540;line-height:1}
+.pf-window .avatar>img{animation:veil .22s var(--ease)}
+.pf-caption{min-height:22px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:530;color:var(--dim)}
+.pf-modes{
+ padding:3px;background:var(--chip);gap:3px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+ box-shadow:inset 0 0 0 .75px var(--line);border-radius:28px;
+}
+.pf-modes button{border-radius:22px;padding:0 4px;min-height:35px;font-weight:520}
+.pf-modes button[aria-pressed=true]{color:var(--fg);box-shadow:var(--lit);background:var(--hot);font-weight:610}
+.pf-modes button:focus:not(:focus-visible){outline:none}
+.pf-shelf{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:62px;padding:2px 0}
+.pf-option{padding:0;border-radius:50%;position:relative}
+.pf-option .avatar{
+ width:calc(100% - 10px);height:calc(100% - 10px);
+ box-shadow:inset 0 0 0 .5px var(--line);
+ transition:transform .2s var(--ease),box-shadow .18s;
+}
+.pf-option[aria-pressed=true] .avatar{box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--link)}
+.pf-option[aria-pressed=true]{cursor:default}
+@media (hover:hover){
+ .pf-option:enabled:hover{background:none}
+ .pf-option[aria-pressed=false]:hover .avatar{transform:translateY(-2px)}
+}
+#profileForm[data-mode=art] .pf-option{width:16.666%;aspect-ratio:1}
+#profileForm[data-mode=letter] .pf-shelf{display:grid;grid-template-columns:repeat(9,minmax(0,1fr))}
+#profileForm[data-mode=letter] .pf-option{width:100%;aspect-ratio:1;min-height:44px}
+#profileForm[data-mode=letter] .pf-option .avatar{height:auto;aspect-ratio:1;font-size:14px}
+#profileForm[data-mode=photo] .pf-window{--diameter:min(26dvh,60vw,216px)}
+#profileForm[data-mode=photo] .pf-shelf{justify-content:center;min-height:36px}
+.pf-photoLabel{font-size:13px}
+.pf-choose{color:var(--link);padding:6px 9px;gap:4px}
+.pf-crop{display:block;touch-action:none;cursor:grab}
+.pf-crop:active{cursor:grabbing}
+.pf-tools{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;min-width:0}
+.pf-tools button{padding:9px 12px;background:var(--chip);color:var(--fg);border-radius:24px}
+.pf-tools input{accent-color:var(--link);min-width:0;flex:1;cursor:pointer}
+.pf-fieldLabel{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--fg);font-weight:550}
+#profileCount{color:var(--muted);font-size:12px;font-weight:440;font-variant-numeric:tabular-nums}
+#profileCount.invalid,.pf-error{color:var(--red)}
+#profileName{border-radius:15px;background:var(--field);padding:11px 13px;min-height:46px}
+#profileName[aria-invalid=true]{border-color:var(--red)}
+.pf-hint,.pf-error{margin-top:-6px;font-size:13px;line-height:1.55}
+.pf-hint{color:var(--dim)}
+#profileSave{width:100%;min-height:46px;font-size:16px}
+[data-theme=dark] #profileSave{background:#0964d3}
+#profileForm[aria-busy=true]{cursor:progress}
+@media(max-width:480px),(pointer:coarse){
+ #profileForm{gap:13px}
+ #panel:has(#profileForm){padding:0 16px 19px}
+ .pf-modes button,.pf-choose,.pf-tools button,.pf-tools input{min-height:44px}
+ #profileForm[data-mode=letter] .pf-shelf{display:flex;justify-content:center;gap:4px}
+ #profileForm[data-mode=letter] .pf-option{width:calc(20% - 5px);max-width:62px;min-width:44px}
+ #profileForm[data-mode=letter] .pf-option .avatar{font-size:16px}
+}
+@media(max-width:324px){
+ #panel:has(#profileForm){padding-inline:11px}
+ .pf-modes button{font-size:13px}
+}
+@media(max-height:715px){
+ dialog:has(#profileForm) header{padding-block:8px 6px}
+ #panel:has(#profileForm){padding-bottom:14px}
+ #profileForm{gap:10px}
+ .pf-preview{gap:7px}
+ .pf-window{--diameter:84px}
+ #profileForm[data-mode=photo] .pf-window{--diameter:128px}
+ .pf-hint,.pf-error{margin-top:0;font-size:12px}
+}
+@media(prefers-reduced-transparency:reduce){
+ dialog:has(#profileForm),dialog:has(#profileForm) header{background:var(--chat)}
+}

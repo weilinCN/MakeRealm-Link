@@ -49,7 +49,8 @@ async function call(route, data, cookie='', expected=200, account, ip="192.0.2.1
     if(err instanceof Response) return err;
     throw err;
   });
-  const body = await response.json();
+  const body = response.headers.get("Content-Type")==="image/jpeg"
+    ? Buffer.from(await response.arrayBuffer()) : await response.json();
   const status = response.status;
   if(expected!==null) assert.equal(status, expected, route+" returned "+status+" "+(body.error??""));
   if(status>=400) assert.deepEqual(Object.keys(body),["error"]);
@@ -191,5 +192,64 @@ await call("reset",{username:"AnotherUser",code:"BAD",newPassword},"",429);
 sql.prepare("UPDATE sessions SET expires=? WHERE uid=?").run(time()-1,uid);
 await get(s6,401);
 await get(other);
+
+// Each photo is fetched separately, with a fresh check on shared membership.
+resetLimits();
+const owner=await call('register',{username:"Alice",password});
+const peer=await call('register',{username:"Bob",password});
+assert.equal(owner.body.user.displayName,"");
+assert.equal(owner.body.user.portrait,"");
+const group=(await call("rooms",{name:"Design"},owner.cookie)).body.rooms[0];
+await call("join",{invite:group.invite},peer.cookie);
+const roster=async()=> (await call("me",null,peer.cookie)).body.rooms[0].members;
+const events=async()=> (await call("events",null,peer.cookie)).body.rooms[0];
+const profile={displayName:"  Rene\u0301e  ",avatar:3,portrait:"art:5"};
+const save=(fields={},status=200,session=owner)=>call("profile",{...profile,...fields},session.cookie,status);
+const prefix="data:image/jpeg;base64,";
+const fixture=Buffer.from(readFileSync(new URL('./portrait.jpeg.b64',import.meta.url),'ascii').trim(),"base64");
+const photo=Buffer.concat([fixture.subarray(0,2),Buffer.from([255,225,0,6]),Buffer.from("DEMO"),fixture.subarray(2)]);
+const wrongSize=Buffer.from(fixture);
+wrongSize[wrongSize.indexOf(Buffer.from([255,192]))+6]=129;
+await call("profile",profile,"",401);
+for (const invalid of [
+  {displayName:"山".repeat(25)},{displayName:"\u200d"},{displayName:"a\u202eb"},{displayName:"x\n"},
+  {avatar:true},{avatar:9},{portrait:"art:6"},{portrait:"https://example.test/img.jpg"},
+  {portrait:prefix+"SGVsbG8="},{portrait:prefix+wrongSize.toString("base64")},
+  {portrait:prefix+Buffer.alloc(32769).toString("base64")},{portrait:prefix+fixture.toString("base64")+"="}
+]) await save(invalid,400);
+await save({portrait:"a".repeat(50000)},413);
+const preset=(await save()).body.user;
+assert.deepEqual(preset,{id:owner.body.user.id,username:"Alice",displayName:"Renée",avatar:3,portrait:"art:5"});
+assert.deepEqual((await roster()).find(m=>m.username==="Alice"),preset);
+const before=await events();
+const snapshot=(await save({displayName:"🍵".repeat(24),portrait:prefix+photo.toString("base64")})).body;
+assert.ok(!JSON.stringify(snapshot).includes("base64"));
+const url=snapshot.user.portrait;
+assert.match(url,/^\/api\/portraits\/\d+\/[0-9a-f]{32}\.jpg$/);
+assert.equal((await roster()).find(m=>m.username==="Alice").portrait,url);
+const after=await events();
+assert.notEqual(before.rev,after.rev);
+assert.doesNotMatch(JSON.stringify(after),/🍵|portraits|base64/);
+const readPhoto=(session,status)=>call(url.slice(5),null,session.cookie,status);
+const image=(await readPhoto(peer,200)).body;
+assert.ok(image.length>128 && !image.includes("DEMO"));
+assert.deepEqual(image,(await readPhoto(owner,200)).body);
+await readPhoto({cookie:""},401);
+await readPhoto(other,404);
+await save({portrait:url},409,peer);
+assert.equal((await call("me",null,peer.cookie)).body.user.avatar,null);
+const revoked=await call("login",{username:"Alice",password});
+beforeBatch=()=>sql.prepare("DELETE FROM sessions WHERE token=?").run(digest(revoked.cookie.split("=")[1]));
+await save({avatar:4,portrait:""},401,revoked);
+assert.deepEqual((await call("me",null,owner.cookie)).body.user,snapshot.user);
+assert.deepEqual((await readPhoto(owner,200)).body,image);
+assert.equal((await save({portrait:url})).body.user.portrait,url);
+await call("rooms/"+group.id+"/leave",{},peer.cookie);
+await readPhoto(peer,404);
+assert.equal((await save({portrait:"",displayName:""})).body.user.displayName,"");
+await readPhoto(owner,404);
+await save({portrait:url,avatar:5},409);
+assert.equal((await call("me",null,owner.cookie)).body.user.avatar,3);
+assert.equal(sql.prepare("SELECT count(*) n FROM user_portraits").get().n,0);
 sql.close();
-console.log("PASS: "+count+" local requests, auth, recovery, race, rollback, revocation, rate limits, older accounts");
+console.log("PASS: "+count+" local requests, auth, recovery, race, rollback, revocation, rate limits, older accounts, profiles, photo ACLs");

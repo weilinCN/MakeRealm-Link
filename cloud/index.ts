@@ -1,8 +1,20 @@
 import {rooms,auth} from "./rooms";
 import {media} from "./media";
 import html from "./index.html?raw";
+import thread from "./thread.js?raw";
+import float from "./float.js?raw";
+import liquid from "./liquid.css?raw";
+import threadStyle from "./thread.css?raw";
+import floatStyle from "./float.css?raw";
 import css from "./style.css?raw";
 import chat from "./chat.css?raw";
+import profiles from "./profile.js?raw";
+import assistant from "./assist.js?raw";
+import profileStyle from "./profile.css?raw";
+import assistStyle from "./assist.css?raw";
+import prism from "./prism.js?raw";
+import glass from "./prism.webp?inline";
+import scene from "./shore.webp?inline";
 import entry from "./entry.css?raw";
 import client from "./app.js?raw";
 import motion from "./motion.js?raw";
@@ -18,21 +30,27 @@ import logo from "./link.svg?raw";
 async function route(req:Request,env:any) {
  const url=new URL(req.url), path=url.pathname;
  if(req.method==="GET"){
+   if(path==="/shore.webp"||path==="/prism.webp"){
+     const asset=path==="/shore.webp"?scene:glass;
+     return new Response(Uint8Array.from(atob(asset.slice(asset.indexOf(",")+1)),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/webp","Cache-Control":"public, max-age=86400"}});
+   }
+   if(path==="/liquid.css"||path==="/thread.css"||path==="/float.css")return new Response(path==="/liquid.css"?liquid:path==="/thread.css"?threadStyle:floatStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
+   if(path==="/profile.css"||path==="/assist.css")return new Response(path==="/profile.css"?profileStyle:assistStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css"||path==="/entry.css"||path==="/chat.css")return new Response(path==="/style.css"?css:path==="/chat.css"?chat:entry,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   const scripts:Record<string,string>={"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
+   const scripts:Record<string,string>={"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.6"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.7"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
  if((origin&&origin!==url.origin)||["same-site","cross-site"].includes(req.headers.get("Sec-Fetch-Site")||""))
    return Response.json({error:"请从本站打开"},{status:403});
  if(req.method==="POST"&&!path.endsWith("/messages")){
-   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:16384))
+   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:path==="/api/profile"?49152:16384))
       return Response.json({error:"请检查提交内容"},{status:400});
  }
  if(/^\/api\/(rooms\/\d+\/messages|files\/\d+)$/.test(path))

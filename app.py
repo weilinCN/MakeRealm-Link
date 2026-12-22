@@ -23,6 +23,140 @@ TITLE = 'MakeRealm Link'
 stop = threading.Event()
 MAX_ATTACHMENT = 20 * 1024 * 1024
 
+FLOAT_SIZES = {
+    'mini': ((182, 56), (226, 64), (258, 72)),
+    'alert': ((318, 86),) * 3,
+    'open': ((368, 558), (420, 680), (490, 780)),
+}
+FLOAT_PRESETS = ('small', 'medium', 'large')
+
+
+def _float_bounds(area, scale, state, corner, size):
+    """Convert CSS sizes to window coordinates, including negative monitor origins."""
+    left, top, width, height = area
+    w, h = FLOAT_SIZES[state][FLOAT_PRESETS.index(size)]
+    gap = round(22 * scale)
+    # Leave a usable chat viewport on very small work areas and at high zoom.
+    dx = min(gap, max(0, (width - round(min(w, 320) * scale)) // 2))
+    dy = min(gap, max(0, (height - round(min(h, 400) * scale)) // 2))
+    w, h = min(round(w * scale), width - 2 * dx), min(round(h * scale), height - 2 * dy)
+    x = left + (width - w - dx if corner[1] == 'r' else dx)
+    y = top + (height - h - dy if corner[0] == 'b' else dy)
+    return x, y, w, h
+
+
+def _rounded_region(width, height, radius):
+    from System.Drawing import Region
+    from System.Drawing.Drawing2D import GraphicsPath
+    diameter = min(2 * radius, width, height)
+    path = GraphicsPath()
+    try:
+        for x, y, angle in ((0, 0, 180), (width - diameter, 0, 270),
+                            (width - diameter, height - diameter, 0), (0, height - diameter, 90)):
+            path.AddArc(x, y, diameter, diameter, angle, 90)
+        path.CloseFigure()
+        return Region(path)
+    finally:
+        path.Dispose()
+
+
+class _FloatingWindow:
+    """All WinForms and WebView2 operations here run on the existing UI thread."""
+    def __init__(self, form, owner):
+        self.form, self.owner = form, owner
+        self.saved = self.current = None
+        self.changing = self.queued = False
+        # A reload (including leaving the trusted site) must never strand a
+        # normal sign-in page inside the borderless collapsed window.
+        form.webview.NavigationStarting += self._navigation
+        form.Move += self._moved
+        if hasattr(form, 'DpiChanged'):
+            form.DpiChanged += self._moved
+
+    def _navigation(self, sender, args):
+        if self.saved and not self.changing:
+            self.restore()
+
+    def _moved(self, sender, args):
+        # Re-anchor after Windows has finished moving the window across monitors.
+        if not self.current or self.changing or self.queued:
+            return
+        from System import Action
+        self.queued = True
+        self.form.BeginInvoke(Action(self._reflow))
+
+    def _reflow(self):
+        from System.Windows.Forms import FormWindowState
+        self.queued = False
+        if self.current and self.form.WindowState == FormWindowState.Normal:
+            try:
+                self.apply(*self.current)
+            except Exception:
+                self.restore()
+
+    def restore(self):
+        if not self.saved:
+            return
+        from System.Windows.Forms import FormWindowState, Screen
+        f = self.form
+        bounds, state, style, minimum, pinned, region, zoom, enabled = self.saved
+        self.changing = True
+        f.SuspendLayout()
+        try:
+            f.WindowState = FormWindowState.Normal
+            f.Region = region
+            f.FormBorderStyle = style
+            f.MinimumSize = minimum
+            # A monitor may have been disconnected while the window was small.
+            if not any(s.WorkingArea.IntersectsWith(bounds) for s in Screen.AllScreens):
+                bounds.Location = Screen.FromHandle(f.Handle).WorkingArea.Location
+            f.Bounds = bounds
+            f.webview.ZoomFactor = zoom
+            f.webview.CoreWebView2.Settings.IsZoomControlEnabled = enabled
+            f.TopMost = self.owner._pinned = pinned
+            f.WindowState = state
+            self.current = self.saved = None
+        finally:
+            f.ResumeLayout(True)
+            self.changing = False
+
+    def apply(self, state, corner, pin, size):
+        from System.Drawing import Rectangle, Size
+        from System.Windows.Forms import FormBorderStyle, FormWindowState, Screen
+        if state == 'full':
+            self.restore()
+            return
+        f = self.form
+        screen = Screen.FromHandle(f.Handle).WorkingArea
+        # Use the same per-window scale as pywebview. Windows virtualizes
+        # coordinates for system-aware hosts, so never scale the area twice.
+        scale = f._scale or 1
+        bounds = _float_bounds((screen.X, screen.Y, screen.Width, screen.Height),
+                               scale, state, corner, size)
+        settings = f.webview.CoreWebView2.Settings
+        if self.saved is None:
+            normal = f.Bounds if f.WindowState == FormWindowState.Normal else f.RestoreBounds
+            self.saved = (normal, f.WindowState, f.FormBorderStyle, f.MinimumSize, f.TopMost,
+                          f.Region.Clone() if f.Region else None, f.webview.ZoomFactor,
+                          settings.IsZoomControlEnabled)
+        self.changing = True
+        f.SuspendLayout()
+        try:
+            f.WindowState = FormWindowState.Normal
+            f.MinimumSize = Size.Empty
+            f.FormBorderStyle = getattr(FormBorderStyle, 'None')
+            settings.IsZoomControlEnabled = False
+            f.webview.ZoomFactor = 1.0
+            f.Bounds = Rectangle(*bounds)
+            # A real window region also makes the transparent corners click-through.
+            radius = (f.Height + 1) // 2 if state == 'mini' else round(24 * scale)
+            f.Region = _rounded_region(f.Width, f.Height, radius)
+            f.TopMost = self.owner._pinned = pin
+            self.current = (state, corner, pin, size)
+        finally:
+            f.ResumeLayout(True)
+            self.changing = False
+
 
 def _amsi_scan(data: bytes) -> str:
     """One in-memory scan via the Windows registered antimalware provider."""
@@ -81,6 +215,41 @@ class Desktop:
         self._busy = threading.Lock()
         self._scanning = threading.Lock()
         self._pinned = False
+        self._floating = None
+
+    def float_mode(self, state, corner, pin, size):
+        """Only allow preset window geometry, never arbitrary coordinates or handles."""
+        if (not isinstance(state, str) or (state != 'full' and state not in FLOAT_SIZES)
+                or corner not in ('br', 'bl', 'tr', 'tl') or type(pin) is not bool
+                or size not in FLOAT_PRESETS):
+            return {'ok': False, 'error': '请选择有效的悬浮窗尺寸和位置。'}
+        denied = {'ok': False, 'error': '请返回可信的聊天页面再切换悬浮窗。'}
+        failed = {'ok': False, 'error': '暂时无法切换悬浮窗，请还原窗口后重试。'}
+        try:
+            if not (window.get_current_url() or '').startswith(self.home + '/'):
+                return denied
+            from System import Action
+            form = window.native
+            result = {}
+
+            def change():
+                try:
+                    if not str(form.webview.Source.AbsoluteUri).startswith(self.home + '/'):
+                        result.update(denied)
+                        return
+                    if self._floating is None:
+                        self._floating = _FloatingWindow(form, self)
+                    self._floating.apply(state, corner, pin, size)
+                    result.update(ok=True, state=state)
+                except Exception:
+                    if self._floating is not None:
+                        self._floating.restore()
+                    result.update(failed)
+
+            form.Invoke(Action(change))
+            return result or failed
+        except Exception:
+            return failed
 
     def scan_attachment(self, encoded, byteLength):
         """Return only the status. No attachment paths, disk I/O, network calls or logging."""
@@ -109,7 +278,12 @@ class Desktop:
         from System import Action
         form = window.native
         value = not self._pinned
-        form.BeginInvoke(Action(lambda: setattr(form, 'TopMost', value)))
+        def update():
+            form.TopMost = value
+            if self._floating and self._floating.current:
+                state, corner, _, size = self._floating.current
+                self._floating.current = (state, corner, value, size)
+        form.BeginInvoke(Action(update))
         self._pinned = value
         return value
 
@@ -158,11 +332,22 @@ class Desktop:
             self._busy.release()
 
 
-async def serve(ready, errors):
-    runner = web.AppRunner(server.create_app(data=HOME/'data', webroot=BASE/'web'), access_log=None)
+async def serve(ready, errors, mock=None):
+    if mock is not None:
+        async def blank(request):
+            return web.Response(text='<!doctype html><title>Local window check</title>',
+                                content_type='text/html',
+                                headers={'Content-Security-Policy': "default-src 'none'"})
+        site_app = web.Application()
+        site_app.router.add_get('/', blank)
+    else:
+        site_app = server.create_app(data=HOME/'data', webroot=BASE/'web')
+    runner = web.AppRunner(site_app, access_log=None)
     try:
         await runner.setup()
-        await web.TCPSite(runner, '127.0.0.1', 8765).start()
+        await web.TCPSite(runner, '127.0.0.1', 0 if mock is not None else 8765).start()
+        if mock is not None:
+            mock.append('http://127.0.0.1:%d' % runner.addresses[0][1])
     except Exception as exc:
         errors.append(exc)
         ready.set()
@@ -175,7 +360,72 @@ async def serve(ready, errors):
         await runner.cleanup()
 
 
-def main(check=False):
+def _check_floating():
+    """Smoke-test the packaged JS bridge and WinForms on an isolated hidden page."""
+    from System import Action
+    from System.Windows.Forms import Screen
+
+    def inspect():
+        data = {}
+        def read():
+            b = form.Bounds
+            region = form.Region
+            s = Screen.FromHandle(form.Handle).WorkingArea
+            data.update(rect=(b.X, b.Y, b.Width, b.Height), minimum=(form.MinimumSize.Width, form.MinimumSize.Height),
+                        state=str(form.WindowState), can_zoom=form.webview.CoreWebView2.Settings.IsZoomControlEnabled,
+                        style=str(form.FormBorderStyle), pinned=form.TopMost, scale=form._scale,
+                        area=(s.X, s.Y, s.Width, s.Height), zoom=form.webview.ZoomFactor,
+                        round=bool(region and region.IsVisible(b.Width//2, b.Height//2) and not region.IsVisible(0, 0)))
+        form.Invoke(Action(read))
+        return data
+
+    def prepare():
+        # WebView2 may defer resize in a hidden parent. Allow layout with a
+        # fully transparent, non-activating window and no taskbar entry.
+        form.Opacity = 0
+        form.ShowInTaskbar = False
+        form.Show()
+
+    for _ in range(80):
+        if window.evaluate_js("!!window.pywebview?.api?.float_mode"):
+            break
+        stop.wait(.1)
+    else:
+        return False
+    form = window.native
+    form.Invoke(Action(prepare))
+    before = inspect()
+    for state, corner, pin, size in [('mini', 'br', True, 'medium'), ('mini', 'tl', False, 'small'),
+                                     ('mini', 'bl', True, 'large'), ('alert', 'bl', False, 'large'),
+                                     ('open', 'tr', True, 'small'), ('open', 'br', True, 'medium'),
+                                     ('open', 'tl', False, 'large'),
+                                     ('full', 'br', True, 'medium')]:
+        result, done = [], threading.Event()
+        def received(value):
+            result.append(value)
+            done.set()
+        window.evaluate_js("window.pywebview.api.float_mode('%s','%s',%s,'%s')" %
+                           (state, corner, str(pin).lower(), size), callback=received)
+        if not done.wait(6) or result != [{'ok': True, 'state': state}]:
+            return False
+        actual = inspect()
+        if state == 'full':
+            return actual == before
+        expected = _float_bounds(before['area'], before['scale'], state, corner, size)
+        if (actual['rect'] != expected or actual['pinned'] != pin or not actual['round']
+                or actual['style'] != 'None' or actual['minimum'] != (0, 0) or actual['can_zoom']):
+            return False
+        for _ in range(30):
+            width, height, ratio = window.evaluate_js('[innerWidth,innerHeight,devicePixelRatio]')
+            if all(abs(v * ratio - d) <= max(1.1, ratio/2 + .1) for v, d in zip((width, height), expected[2:])):
+                break
+            stop.wait(.05)
+        else:
+            return False
+    return False
+
+
+def main(check=False, float_test=False):
     global window
     HOME.mkdir(parents=True, exist_ok=True)
     try:
@@ -187,7 +437,8 @@ def main(check=False):
     if '--cloud-test' in sys.argv:
         home = CLOUD
     ready, errors = threading.Event(), []
-    worker = threading.Thread(target=lambda: asyncio.run(serve(ready, errors)), daemon=True)
+    mock = [] if float_test else None
+    worker = threading.Thread(target=lambda: asyncio.run(serve(ready, errors, mock)), daemon=True)
     if home == LOCAL:
         worker.start()
     if home == LOCAL and (not ready.wait(12) or errors):
@@ -195,12 +446,19 @@ def main(check=False):
             return 2
         alert('无法启动本机服务。请检查是否已打开 MakeRealm Link、端口 8765 是否空闲，以及数据目录是否可写。')
         return
+    if float_test:
+        home = mock[0]
     webview.settings['ALLOW_DOWNLOADS'] = True
-    window = webview.create_window(TITLE, home, js_api=Desktop(home), hidden=check, width=1050, height=750,
+    window = webview.create_window(TITLE, home, js_api=Desktop(home), hidden=check, focus=not float_test,
+                                   width=1050, height=750,
                                    min_size=(380,520), background_color='#f5f5f7')
     passed = threading.Event()
     def verify():
         try:
+            if float_test:
+                if _check_floating():
+                    passed.set()
+                return
             for _ in range(80):
                 if window.evaluate_js("!!(document.querySelector('#register') && window.pywebview?.api?.ask && !document.querySelector('#access').hidden)"):
                     passed.set()
@@ -219,9 +477,9 @@ def main(check=False):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] in (['--self-test'],['--cloud-test']):
+    if sys.argv[1:] in (['--self-test'],['--cloud-test'],['--float-test']):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             HOME = Path(tmp)
-            sys.exit(main(True))
+            sys.exit(main(True, '--float-test' in sys.argv))
     else:
         main()

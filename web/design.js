@@ -1,129 +1,215 @@
 'use strict';
-// A pair of linked glass forms. Each vertex belongs to an actual ring.
-// Fall back to the engraved vector mark when a WebGL2 context is unavailable.
-(()=>{
- const plate=document.querySelector('#scenery'),gate=document.querySelector('#gate');
- const canvas=document.createElement('canvas'),control=document.querySelector('#playArt');
- const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power'});
- if(!gl)return;
- const vertex=`#version 300 es
- precision highp float;
- uniform float side,t,roll,tilt;
- uniform vec2 size;
- out vec3 normal;
- out float across;
- out float occ;
- out float deep;
- const float tau=6.28318530718;
- mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
- vec3 form(float u,float v){
-   float spin=u*1.5+side*.43+t*.115;
-   vec2 p=rot(spin)*vec2(.415*cos(v),.221*sin(v));
-   float radius=1.+p.x+.045*cos(u*3.+t*.11);
-   return vec3(cos(u)*radius,sin(u)*radius,p.y+.105*sin(2.*u+side));
- }
- void main(){
-   int lane=gl_VertexID%6;
-   int cell=gl_VertexID/6;
-   float u=float(cell%200+((lane==1||lane==4||lane==5)?1:0))*tau/200.;
-   float v=float(cell/200+((lane==2||lane==3||lane==5)?1:0))*tau/128.;
-   vec3 p=form(u,v);
-   vec3 n=normalize(cross(form(u+.001,v)-p,form(u,v+.001)-p));
-   float angle=side*.74+tilt;
-   p.yz=rot(angle)*p.yz;n.yz=rot(angle)*n.yz;
-   p.x+=side*.656;
-   vec3 other=p;other.x+=side*.656;other.yz=rot(side*.74-tilt)*other.yz;
-   float distance=length(vec2(length(other.xy)-1.,other.z));
-   occ=smoothstep(.16,1.26,distance);
-   p.xy=rot(roll)*p.xy;n.xy=rot(roll)*n.xy;
-   p.xz=rot(.105+tilt*.53)*p.xz;n.xz=rot(.105+tilt*.53)*n.xz;
-   normal=n;across=v/tau;deep=p.z;
-   gl_Position=vec4(p.xy*size,-p.z*.35,1.);
- }`;
- const fragment=`#version 300 es
- precision highp float;
- in vec3 normal;
- in float across;
- in float occ;
- in float deep;
- uniform float side;
- out vec4 col;
- void main(){
-  vec3 n=normalize(normal);
-  float key=dot(n,normalize(vec3(-.54,.78,.48)));
-  float fill=dot(n,normalize(vec3(.77,-.39,.4)));
-  float rim=pow(1.-clamp(n.z,0.,1.),3.);
-  vec3 r=reflect(vec3(0.,0.,-1.),n);
-  float sky=r.y-.39*r.x;
-  float panel=smoothstep(.15,.58,sky);
-  float strip=1.-smoothstep(.02,.073,abs(sky-.62));
-  float sidePanel=pow(max(dot(r,normalize(vec3(.87,.23,-.36))),0.),14.);
-  float loPanel=pow(max(dot(r,normalize(vec3(-.24,-.8,-.5))),0.),20.);
-  float haze=smoothstep(-.54,1.,key);
-  float shade=(.265+.46*haze+.216*max(fill,0.)+.09*deep)*(.6+.4*occ);
-  float film=.5+.5*sin(n.y*3.+n.x*2.+across*6.2831853*2.);
-  vec3 shadeColor=side>0.?vec3(.157,.194,.424):vec3(.163,.263,.416);
-  vec3 midColor=side>0.?mix(vec3(.462,.583,.861),vec3(.65,.572,.868),film):mix(vec3(.526,.698,.904),vec3(.708,.782,.858),film);
-  vec3 topColor=side>0.?vec3(.949,.946,1.):vec3(1.,.997,.992);
-  vec3 ink=mix(shadeColor,midColor,smoothstep(.17,.58,shade));
-  ink=mix(ink,topColor,smoothstep(.47,.944,shade));
-  ink+=vec3(.04,.03,.07)*max(fill,0.);
-  ink=mix(ink,vec3(1.),.17*panel+.13*strip+.83*sidePanel+.51*loPanel);
-  ink=mix(ink,vec3(.99,.999,1.),.82*rim);
-  float rings=across*64.;
-  float visible=1.-smoothstep(.26,.8,fwidth(rings));
-  float groove=1.-smoothstep(.012,.21,min(fract(rings),1.-fract(rings)));
-  ink+=(.019*sin(rings*6.283185)-.072*groove)*visible;
-  float caustic=pow(1.-smoothstep(0.,.15,abs(r.y+.68*r.x+.49)),2.);
-  ink+=vec3(.04,.085,.115)*caustic+.029*rim;
-  col=vec4(ink,1.);
- }`;
- function shader(type,source){
-  const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
-  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null}return s
- }
- const v=shader(gl.VERTEX_SHADER,vertex),f=shader(gl.FRAGMENT_SHADER,fragment);if(!v||!f)return;
- const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);
- if(!gl.getProgramParameter(p,gl.LINK_STATUS))return;
- gl.useProgram(p);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
- const ids={};for(const name of ['size','t','roll','tilt','side'])ids[name]=gl.getUniformLocation(p,name);
- plate.append(canvas);plate.classList.add('relief');control.hidden=false;
- let x=0,y=0,tx=0,ty=0,phase=0,paused=false,raf=0,last=0,broken=false;
- function draw(now){
-  raf=0;
-  if(document.hidden||broken||!canvas.clientWidth||!canvas.clientHeight)return;
-  const dt=Math.min(.1,Math.max(0,now-last)/1000);last=now;
-  const moving=!paused&&!LinkMotion.reduced&&!gate.hidden;
-  if(moving){
-   const ease=1-Math.exp(-dt*5);x+=(tx-x)*ease;y+=(ty-y)*ease;phase+=dt
+// One continuous scene. The canvas only adds light, never samples the photograph.
+const Guide=(()=>{
+ let gate,form,journey,page,skip,next,prev,step=0,leaving,flight,started=false;
+ let sample=2;
+ const headings=['在群里，怎么称呼你？','接上某一句话','让 AI 一起想想'];
+ function lights(){
+  const btn=$('#playArt'),canvas=$('#glints'),c=canvas.getContext('2d');
+  const gl=$('#refraction'),picture=$('#vista img'),root=document.documentElement;
+  let lake=false,render,age=0,px=0,py=0,tx=0,ty=0,broken=false;
+  try{lake=localStorage.getItem('mrl-light')==='lake'}catch{}
+  if(innerWidth<800){gl.width=912;gl.height=513}
+  gl.addEventListener('webglcontextlost',()=>{gl.hidden=true;broken=true;sync()});
+  gate.addEventListener('pointermove',e=>{
+   if(e.pointerType!=='mouse')return;
+   tx=e.clientX/innerWidth-.5;ty=.5-e.clientY/innerHeight
+  },{passive:true});
+  function scene(){
+   root.dataset.light=lake?'lake':'prism';picture.src=lake?'/shore.webp':'/prism.webp';
+   const name=lake?'切换为棱镜':'切换为湖景';
+   $('#changeScene').title=name;$('#changeScene').setAttribute('aria-label',name);
+   canvas.hidden=!lake;gl.hidden=true;sync()
   }
-  const pixel=Math.min(2.3,Math.max(1.65,devicePixelRatio),1400/canvas.clientWidth);
-  const w=Math.round(canvas.clientWidth*pixel),h=Math.round(canvas.clientHeight*pixel);
-  if(w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h}
-  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const s=Math.min(w/4.39,h/3.76)*(1.+.017*Math.sin(phase*.64));
-  gl.uniform2f(ids.size,s*2/w,s*2/h);
-  gl.uniform1f(ids.t,phase);
-  gl.uniform1f(ids.roll,.49+x*.10+.055*Math.sin(phase*.45));
-  gl.uniform1f(ids.tilt,.035-y*.18+.085*Math.sin(phase*.64));
-  for(const side of [-1,1]){gl.uniform1f(ids.side,side);gl.drawArrays(gl.TRIANGLES,0,200*128*6)}
-  if(moving)raf=requestAnimationFrame(frame)
+  $('#changeScene').onclick=()=>{
+   lake=!lake;age=0;
+   try{localStorage.setItem('mrl-light',lake?'lake':'prism')}catch{}
+   scene()
+  };
+  let paused=false,frame=0,last=0,time=0;
+  try{paused=localStorage.getItem('mrl-art')==='paused'}catch{}
+  const glow=(x,y,r,alpha)=>{
+   const g=c.createRadialGradient(x,y,0,x,y,r);
+   g.addColorStop(0,'rgba(255,250,217,'+alpha+')');g.addColorStop(.2,'rgba(255,192,117,'+alpha*.72+')');g.addColorStop(1,'rgba(255,122,50,0)');
+   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)
+  };
+  function draw(t){
+   frame=0;
+   if(paused||gate.hidden||!LinkMotion.enabled())return;
+   frame=requestAnimationFrame(draw);
+   if(t-last<(age>2?57:31))return;
+   const dt=Math.min(t-last,150)*.001;last=t;
+   if(!lake){
+    if(!render||broken)return;
+    age+=dt;px+=(tx-px)*.09;py+=(ty-py)*.09;
+    render(Math.max(0,age-1.55)*.61,Math.min(1,age/1.82),px,py);
+    gl.hidden=false;return
+   }
+   time+=dt;
+   c.clearRect(0,0,820,941);
+   const a=time*.29-2.17, x=504+240*Math.cos(a),y=377+234*Math.sin(a);
+   glow(x,y,90,.34);glow(x,y,23,.92);glow(x,y,5,1);
+   glow(373,184,85,.25+.15*Math.sin(time*1.4));glow(661,552,76,.26-.16*Math.sin(time*1.4));
+   for(let i=0;i<108;i++){
+    const h=(i*113%307)/307,z=631+h*308;
+    const w=14+8*Math.sin(i*11.71+time),s=.5+.5*Math.sin(time*2.3+i*17.15);
+    c.fillStyle='rgba(255,211,153,'+(s*s*.61)+')';
+    c.fillRect(504+Math.sin(i*1.68)*(115+h*128)+Math.sin(time+i)*15,z,w,.45+h)
+   }
+  }
+  function sync(){
+   cancelAnimationFrame(frame);frame=0;
+   if(!lake&&!render&&!broken&&!gate.hidden&&(!form.hidden||started)&&LinkMotion.enabled()&&!paused){
+    try{render=Prism.renderer(gl);broken=!render}catch{broken=true}
+   }
+   btn.hidden=LinkMotion.reduced||(lake?!c:broken);btn.title=paused?'播放光影':'暂停光影';btn.setAttribute('aria-label',btn.title);btn.setAttribute('aria-pressed',String(paused));
+   if(!gate.hidden&&!paused&&!btn.hidden&&LinkMotion.enabled()){
+    if(!lake&&render){render(Math.max(0,age-1.55)*.61,Math.min(1,age/1.82),px,py);gl.hidden=false}
+    frame=requestAnimationFrame(draw)
+   }
+   else if(!lake){if(LinkMotion.reduced||gate.hidden)gl.hidden=true}
+   else if(LinkMotion.reduced)c.clearRect(0,0,1672,941)
+  }
+  btn.onclick=()=>{paused=!paused;try{localStorage.setItem('mrl-art',paused?'paused':'auto')}catch{}sync()};
+  new MutationObserver(sync).observe(gate,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(sync).observe(form,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+  document.addEventListener('visibilitychange',sync);scene()
  }
- function frame(t){if(t-last<32){raf=requestAnimationFrame(frame);return}draw(t)}
- function wake(){if(!raf)raf=requestAnimationFrame(draw)}
- const welcome=document.querySelector('.welcomeMark');
- function update(){
-  if(!broken&&gate.hidden&&canvas.parentElement!==welcome)welcome.append(canvas);
-  if(!broken&&!gate.hidden&&canvas.parentElement!==plate)plate.append(canvas);
-  control.hidden=LinkMotion.reduced||broken;
-  control.title=paused?'播放双环动画':'暂停双环动画';control.setAttribute('aria-label',control.title);
-  control.setAttribute('aria-pressed',String(paused));wake()
+ const key=()=>'mrl-guide-1:'+me.id;
+ function reset(){
+  started=false;leaving?.cancel();leaving=null;flight?.remove();flight=null;
+  journey.hidden=true;page.replaceChildren();gate.inert=false;gate.removeAttribute('data-step');$('main').inert=false;form.hidden=false
  }
- control.onclick=()=>{paused=!paused;update()};
- gate.addEventListener('pointermove',e=>{tx=e.clientX/innerWidth*2-1;ty=e.clientY/innerHeight*2-1},{passive:true});
- gate.addEventListener('pointerleave',()=>{tx=ty=0});
- canvas.addEventListener('webglcontextlost',()=>{broken=true;plate.classList.remove('relief');canvas.remove();control.hidden=true});
- new ResizeObserver(wake).observe(canvas);
- const observer=new MutationObserver(update);observer.observe(gate,{attributes:true,attributeFilter:['hidden']});observer.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
- document.addEventListener('visibilitychange',wake);update()
+ function finish(){
+  if(!started)return;
+  started=false;
+  if(!me){
+   reset();$('#tourPreview').focus({preventScroll:true});return
+  }
+  try{localStorage.setItem(key(),'done')}catch{}
+  const from=$('#guideFace'),to=$('#avatar');
+  const a=from?.getBoundingClientRect(),b=to.getBoundingClientRect();
+  gate.inert=true;$('main').inert=false;
+  if(a?.width&&b.width&&LinkMotion.enabled()&&a.top>=0&&a.bottom<innerHeight){
+   const clone=flight=from.cloneNode(true);clone.removeAttribute('id');clone.setAttribute('aria-hidden','true');
+   Object.assign(clone.style,{position:'fixed',zIndex:18,pointerEvents:'none',left:a.x+'px',top:a.y+'px',width:a.width+'px',height:a.height+'px',transformOrigin:'0 0',fontSize:getComputedStyle(from).fontSize});
+   document.body.append(clone);from.style.visibility='hidden';
+   const job=LinkMotion.animate(clone,[{transform:'none'},{transform:'translate('+(b.x-a.x)+'px,'+(b.y-a.y)+'px) scale('+b.width/a.width+')'}],610,0,'cubic-bezier(.53,0,.15,1)');
+   LinkMotion.animate(to,[{opacity:0},{opacity:0,offset:.93},{opacity:1}],610);
+   job?.finished.then(()=>clone.remove(),()=>clone.remove())
+  }
+  const job=leaving=LinkMotion.animate(gate,[{opacity:1},{opacity:0}],435,0,'cubic-bezier(.42,0,.28,1)');
+  LinkMotion.animate(journey,[{transform:'none'},{transform:'translateY(-14px) scale(.94)',opacity:0}],310);
+  const done=()=>{
+   if(job!==leaving)return;
+   gate.hidden=true;gate.inert=false;journey.hidden=true;page.replaceChildren();gate.removeAttribute('data-step');
+   if(active)scheduleRead();
+   if(!dlg.open&&document.activeElement===document.body)$('#new').focus({preventScroll:true})
+  };
+  if(job)job.finished.then(done,done);else done()
+ }
+ function show(){
+  if(dlg.open)dlg.close();
+  if(started||$('#enter').disabled&&!me)return;
+  started=true;leaving?.cancel();leaving=null;flight?.remove();
+  $('main').inert=true;gate.hidden=false;form.hidden=true;journey.hidden=false;
+  draw(0,true);
+  LinkMotion.animate(journey,[{opacity:.25,transform:'scale(.978)'},{opacity:1,transform:'none'}],390)
+ }
+ function illustration(i){
+  const img=el('img');img.alt='';img.src=Profile.art(i);return img
+ }
+ function draw(n,first=false){
+  const dir=n<step?-1:1;step=n;gate.dataset.step=n;
+  Array.from($('#guideProgress').children).forEach((b,i)=>b.setAttribute('aria-current',n===i?'step':'false'));
+  const h=el('h2',headings[n]);h.tabIndex=-1;
+  const visual=el('div','','lesson lesson'+n),text=el('p'),cta=el('div','','guideAction');
+  prev.hidden=n===0;next.textContent=n===2?(me?'进入聊天':'返回登录'):'继续';
+  const badge=$('#guideFace')||el('span','','avatar');badge.id='guideFace';
+  if(me)avatar(me,badge);else badge.replaceChildren(illustration(sample));
+  if(n===0){
+   const set=el('div','','sampleFaces');
+   const edit=i=>Profile.edit(()=>{dlg.close();if(started)draw(0)},i);
+   const current=me?(me.portrait?.startsWith('art:')?Number(me.portrait[4]):-1):sample;
+   const choices=[5,0,4,1,2,3].filter(i=>i!==current).slice(0,4);
+   for(const [position,id] of [choices[0],choices[1],current,choices[2],choices[3]].entries()){
+    const centered=position===2;
+    const b=button('',()=>{if(me)edit(centered?undefined:id);else{sample=centered?(sample+1)%6:id;draw(0)}},'','pickFace');
+    b.setAttribute('aria-label',centered?(me?'编辑当前头像':'换一款预览'):'试选第 '+(id+1)+' 款风景头像');
+    b.append(centered?badge:illustration(id));set.append(b)
+   }
+   visual.append(set,el('strong',me?Profile.name(me):'你的名字'));
+   text.textContent='选一幅风景，或上传自己的照片。显示名可以随时修改，登录名保持不变。';
+   if(me)cta.append(button('编辑头像与显示名',()=>Profile.edit(()=>{dlg.close();if(started)draw(0)}),'guideEdit','guideText'));
+   else cta.append(el('small','点按头像预览，登录后可保存'))
+  }else if(n===1){
+   const example=el('div','','example'),head=el('div','','exampleHead');
+   head.append(illustration(1),el('strong','陆遥'),el('small','示例 · 仅你可见'));
+   const quote=el('div','明天一起去看日出吗？','sampleLine');
+   const myLine=el('div','','myLine');
+   const test=button('试试引用',()=>{
+    if(myLine.classList.toggle('quoted')){
+     myLine.lastChild.textContent='回复陆遥　六点，湖边见。';test.textContent='撤销引用'
+    }else{myLine.lastChild.textContent='六点，湖边见。';test.textContent='试试引用'}
+    LinkMotion.animate(myLine,[{opacity:.25,transform:'translateY(8px)'},{opacity:1,transform:'none'}],330)
+   },'tryReply','guideText');
+   myLine.append(badge,el('span','六点，湖边见。'));example.append(head,quote,myLine);visual.append(example);
+   text.textContent='加入群聊后，悬停或轻点消息就能引用。试试下面的按钮，示例不会发出去。';
+   cta.append(test)
+  }else{
+   const mark=el('div','','orbitBrand');mark.append($('#logo').content.cloneNode(true));
+   const pair=el('div','','orbitPair');pair.append(badge,mark);visual.append(pair);
+   text.textContent=desktop()?.ask?'桌面版可调用本机 Codex 起草。每次先确认，改好后由你点发送。':'复制提示词到 ChatGPT，把答复贴回草稿。分享哪些消息、最终发什么，都由你决定。';
+   if(me)cta.append(button('连接 AI',()=>Assist.setup(()=>{dlg.close();if(started)draw(2)}),'guideAssist','guideText'));
+   else cta.append(button('复制示例提示词',async()=>{try{await copy('请帮我整理下面这段群聊中已确认的共识、分歧和待决定的事项。只引用我提供的内容，不代我承诺或发送消息。')}catch{toast('复制失败，请检查剪贴板权限')}} ,'guideCopy','guideText'))
+  }
+  page.replaceChildren(visual,h,text,cta);h.focus({preventScroll:true});
+  for(const [i,node] of [...page.children].entries())LinkMotion.animate(node,[{opacity:0,transform:'translate('+dir*(first?0:16)+'px,8px)'},{opacity:1,transform:'none'}],370,i*35);
+  if(!first&&journey.getBoundingClientRect().top<0)journey.scrollIntoView({block:'nearest'})
+ }
+ function first(){
+  try{if(localStorage.getItem(key()))return false}catch{}
+  show();return started
+ }
+ // Only the small rim highlight follows the pointer. Never move a control's hit area.
+ function gleam(){
+  let over,frame=0,x=0,y=0;
+  function paint(){
+   frame=0;
+   if(!over?.isConnected||!LinkMotion.enabled())return;
+   const rect=over.getBoundingClientRect();
+   over.style.setProperty('--gx',Math.round(x-rect.left)+'px');
+   over.style.setProperty('--gy',Math.round(y-rect.top)+'px')
+  }
+  function clear(){
+   if(over){over.style.removeProperty('--gx');over.style.removeProperty('--gy');over=null}
+  }
+  document.addEventListener('pointermove',e=>{
+   if(e.pointerType!=='mouse'||!LinkMotion.enabled())return;
+   const target=e.target.closest('#access,#journey,#composer,.actions,#members,#floatCapsule,#floatBar,nav .active,dialog');
+   if(target!==over)clear();
+   if(!target||target.closest('[data-float-still]'))return;
+   over=target;x=e.clientX;y=e.clientY;
+   if(!frame)frame=requestAnimationFrame(paint)
+  },{passive:true});
+  document.documentElement.addEventListener('pointerleave',clear);
+ }
+ function init(){
+  gate=$('#gate');journey=$('#journey');form=$('#access');page=$('#guidePage');skip=$('#guideSkip');next=$('#guideNext');prev=$('#guidePrev');
+  lights();gleam();
+  headings.forEach((name,i)=>{const b=button('',()=>draw(i),'','');b.setAttribute('aria-label',(i+1)+' / 3　'+name);$('#guideProgress').append(b)});
+  $('#tourPreview').onclick=show;skip.onclick=finish;prev.onclick=()=>draw(Math.max(0,step-1));next.onclick=()=>step===2?finish():draw(step+1);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dlg.open&&started){e.preventDefault();finish()}})
+ }
+ function arrive(){
+  if(started||!LinkMotion.enabled()||form.hidden)return;
+  gate.hidden=false;gate.inert=true;
+  const job=leaving=LinkMotion.animate(gate,[{opacity:1},{opacity:0}],440);
+  LinkMotion.animate(form,[{opacity:1,transform:'none'},{opacity:0,transform:'scale(.962)'}],285);
+  const done=()=>{if(leaving===job){gate.hidden=true;gate.inert=false;scheduleRead()}};
+  if(job)job.finished.then(done,done);else done();
+  LinkMotion.animate($('aside'),[{transform:'translateX(-14px)',opacity:0},{transform:'none',opacity:1}],480)
+ }
+ return {init,reset,first,show,arrive}
 })();

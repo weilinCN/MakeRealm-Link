@@ -1,6 +1,7 @@
 """MakeRealm Link • single-process, self-hosted chat, Python 3.12+."""
 import argparse
 import asyncio
+import base64
 import hashlib
 import ipaddress
 import json
@@ -28,6 +29,11 @@ CREATE TABLE IF NOT EXISTS users(
  salt BLOB NOT NULL, digest BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS user_avatars(
  uid INTEGER PRIMARY KEY REFERENCES users, avatar INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS user_profiles(
+ uid INTEGER PRIMARY KEY REFERENCES users, display_name TEXT NOT NULL,
+ portrait TEXT NOT NULL, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS user_portraits(
+ uid INTEGER PRIMARY KEY REFERENCES users, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
  token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, expires INTEGER);
 CREATE INDEX IF NOT EXISTS sessions_uid ON sessions(uid,expires);
@@ -65,15 +71,17 @@ def field(d, key):
     return value
 
 
-async def payload(req):
+async def payload(req, maximum=65536):
     if not req.can_read_body:
         return {}
-    if req.content_type != 'application/json' or (req.content_length or 0) > 65536:
-        raise Problem('需要 JSON 数据，最多 64 KB')
+    if req.content_type != 'application/json':
+        raise Problem('需要 JSON 数据')
+    if (req.content_length or 0) > maximum:
+        raise Problem('请求过大', 413)
     buf = bytearray()
     async for chunk in req.content.iter_chunked(8192):
         buf.extend(chunk)
-        if len(buf) > 65536:
+        if len(buf) > maximum:
             raise Problem('请求过大', 413)
     value = json.loads(buf.decode())
     if not isinstance(value, dict):
@@ -126,6 +134,78 @@ def file_type(prefix):
     if prefix[4:8] == b'ftyp':
         return 'video/quicktime' if prefix[8:12] == b'qt  ' else 'video/mp4'
     return 'application/octet-stream'
+
+
+PORTRAIT_PREFIX = 'data:image/jpeg;base64,'
+
+
+def portrait_jpeg(raw):
+    """Validate a bounded 128 px JPEG and discard comments and application metadata."""
+    bad = '请使用 128 × 128 的 JPEG 头像，最大 32 KB'
+    if len(raw) > 43692:
+        raise Problem(bad)
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except ValueError:
+        raise Problem(bad)
+    if (len(data) > 32768 or base64.b64encode(data).decode() != raw
+            or not data.startswith(b'\xff\xd8')):
+        raise Problem(bad)
+    chunks = [data[:2]]
+    i, components, scans = 2, 0, 0
+    quant = huffman = False
+    while i + 1 < len(data):
+        start = i
+        if data[i] != 255:
+            raise Problem(bad)
+        while i < len(data) and data[i] == 255:
+            i += 1
+        if i >= len(data):
+            raise Problem(bad)
+        tag = data[i]
+        i += 1
+        if tag == 0xd9 and scans and i == len(data):
+            chunks.append(data[start:i])
+            return b''.join(chunks)
+        n = int.from_bytes(data[i:i+2], 'big')
+        end = i + n
+        if n < 2 or end > len(data):
+            raise Problem(bad)
+        if tag == 0xfe or 0xe0 <= tag <= 0xef:
+            i = end
+            continue
+        if tag in (0xc0, 0xc1, 0xc2):
+            if components or n < 11 or data[i+2:i+7] != b'\x08\x00\x80\x00\x80':
+                raise Problem(bad)
+            components = data[i+7]
+            if components not in (1, 3) or n != 8 + 3 * components:
+                raise Problem(bad)
+        elif tag == 0xdb and n >= 67:
+            quant = True
+        elif tag == 0xc4 and n >= 20:
+            huffman = True
+        elif tag == 0xda:
+            scans += 1
+            if (not components or not huffman or not quant or scans > 48 or n < 8
+                    or data[i+2] > components or n != 6 + 2 * data[i+2]):
+                raise Problem(bad)
+            i = end
+            while i < len(data):
+                if data[i] != 255:
+                    i += 1
+                elif i+1 < len(data) and (data[i+1] == 0 or 0xd0 <= data[i+1] <= 0xd7):
+                    i += 2
+                else:
+                    break
+            if i == end:
+                raise Problem(bad)
+            chunks.append(data[start:i])
+            continue
+        elif tag != 0xdd or n != 4:
+            raise Problem(bad)
+        chunks.append(data[start:end])
+        i = end
+    raise Problem(bad)
 
 
 async def upload(req, path):
@@ -271,16 +351,21 @@ class Chat:
             (rid,))]
 
     def snapshot(self, uid, selected=None):
-        profile = dict(self.sql('SELECT u.id,u.username,v.avatar FROM users u '
-                                'LEFT JOIN user_avatars v ON v.uid=u.id WHERE u.id=?',
-                                (uid,)).fetchone())
+        profile = dict(self.sql("""
+            SELECT u.id,u.username,v.avatar,COALESCE(p.display_name,'') displayName,
+                   COALESCE(p.portrait,'') portrait FROM users u
+            LEFT JOIN user_avatars v ON v.uid=u.id
+            LEFT JOIN user_profiles p ON p.uid=u.id WHERE u.id=?
+        """, (uid,)).fetchone())
         rooms = []
         # One indexed history lookup per joined room, independent of group size.
         inbox = """
             SELECT r.id,r.name,r.owner,CASE WHEN r.owner=s.uid THEN r.invite END invite,
-                   (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar))
-                    FROM (SELECT u.id member,u.username label,v.avatar FROM members m
+                   (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar,
+                                     'displayName',COALESCE(display_name,''),'portrait',COALESCE(portrait,'')))
+                    FROM (SELECT u.id member,u.username label,v.avatar,p.display_name,p.portrait FROM members m
                           JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
+                          LEFT JOIN user_profiles p ON p.uid=m.uid
                           WHERE m.rid=r.id ORDER BY m.rowid)) roster,
                    t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,
                    t.ai,t.name filename,t.mime
@@ -436,17 +521,64 @@ class Chat:
             result.del_cookie('mrl_sid', path='/')
         return result
 
+    async def portrait(self, req):
+        uid = self.auth(req)
+        owner = number(req.match_info['owner'])
+        row = self.sql("""
+            SELECT f.data FROM user_profiles p JOIN user_portraits f ON p.uid=f.uid
+            WHERE p.uid=? AND p.portrait=? AND (p.uid=? OR EXISTS (
+                SELECT 1 FROM members a JOIN members b ON a.rid=b.rid WHERE a.uid=? AND b.uid=p.uid))
+        """, (owner, req.path, uid, uid)).fetchone()
+        if not row:
+            raise Problem('头像不可用', 404)
+        return web.Response(body=row['data'], content_type='image/jpeg',
+                            headers={'Content-Security-Policy': "default-src 'none'; sandbox"})
+
+    def save_profile(self, uid, data):
+        if not isinstance(data.get('displayName'), str) or not isinstance(data.get('portrait'), str):
+            raise Problem('请检查个人资料')
+        raw = data['displayName']
+        label = unicodedata.normalize('NFC', raw).strip()
+        if (len(label) > 24 or any(unicodedata.category(c) in ('Cc', 'Cs', 'Cf', 'Zl', 'Zp')
+                                   and c not in '\u200c\u200d' for c in raw)
+                or (label and not any(unicodedata.category(c)[0] not in 'ZM' and
+                                      unicodedata.category(c) != 'Cf' for c in label))):
+            raise Problem('显示名最多 24 个字符，请移除不可见字符')
+        portrait = field(data, 'portrait')
+        if portrait.startswith('/api/portraits/'):
+            saved = self.sql('UPDATE user_profiles SET display_name=?,revision=revision+1 '
+                             'WHERE uid=? AND portrait=?', (label, uid, portrait))
+            if not saved.rowcount:
+                raise Problem('头像已更改，请刷新资料后重试', 409)
+            return
+        if portrait.startswith(PORTRAIT_PREFIX):
+            jpeg = portrait_jpeg(portrait[len(PORTRAIT_PREFIX):])
+            portrait = f'/api/portraits/{uid}/{secrets.token_hex(16)}.jpg'
+            self.sql('INSERT INTO user_portraits(uid,data) VALUES(?,?) '
+                     'ON CONFLICT(uid) DO UPDATE SET data=excluded.data', (uid, jpeg))
+        elif portrait == '' or re.fullmatch(r'art:[0-5]', portrait):
+            self.sql('DELETE FROM user_portraits WHERE uid=?', (uid,))
+        else:
+            raise Problem('请选择有效的头像')
+        self.sql('INSERT INTO user_profiles(uid,display_name,portrait,revision) VALUES(?,?,?,1) '
+                 'ON CONFLICT(uid) DO UPDATE SET display_name=excluded.display_name,'
+                 'portrait=excluded.portrait,revision=revision+1', (uid, label, portrait))
+
     async def avatar(self, req):
-        choice = (await payload(req)).get('avatar')
+        profile = req.path == '/api/profile'
+        data = await payload(req, 49152 if profile else 65536)
+        choice = data.get('avatar')
         uid = self.auth(req)
         self.limit(('avatar', uid), 24)
         if type(choice) is not int or not 0 <= choice <= 8:
             raise Problem('请选择有效的头像')
         with self.db:
+            if profile:
+                self.save_profile(uid, data)
             updated = self.sql('INSERT INTO user_avatars(uid,avatar) VALUES(?,?) '
                                'ON CONFLICT(uid) DO UPDATE SET avatar=excluded.avatar '
                                'WHERE avatar<>excluded.avatar', (uid, choice))
-        if updated.rowcount:
+        if profile or updated.rowcount:
             # Notify each shared account only once, even across several groups.
             audience = {uid}
             audience.update(row['uid'] for row in self.sql(
@@ -641,7 +773,8 @@ def create_app(data=None, webroot=None):
     app.add_routes([
         web.get('/', chat.static), web.get('/ws', chat.socket),
         web.get('/api/me', chat.me), web.post('/api/register', chat.login),
-        web.post('/api/avatar', chat.avatar),
+        web.post('/api/avatar', chat.avatar), web.post('/api/profile', chat.avatar),
+        web.get('/api/portraits/{owner}/{image}', chat.portrait),
         web.get('/api/account', chat.account),
         web.post('/api/account/{op:password|revoke|recovery}', chat.security),
         web.post('/api/reset', chat.security),

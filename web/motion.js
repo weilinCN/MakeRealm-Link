@@ -14,12 +14,12 @@ const LinkMotion=(()=>{
   tracked.add(job);
   job.finished.then(()=>tracked.delete(job),()=>tracked.delete(job));return job
  }
- let themeJob,resetArt=()=>{};
+ let themeJob;
  function apply(){
   root.classList.toggle('still',muted||preference.matches);
   if(!enabled()){
    for(const job of tracked)job.cancel();
-   themeJob?.skipTransition();resetArt()
+   themeJob?.skipTransition()
   }
  }
  apply();preference.addEventListener('change',apply);
@@ -41,36 +41,6 @@ const LinkMotion=(()=>{
   job.finished.finally(()=>{
    if(themeJob===job){root.classList.remove('revealing');themeJob=null}
   })
- }
- function rings(svg){
-  const pair=Array.from(svg.children),gate=document.querySelector('#gate');
-  let x=0,y=0,tx=0,ty=0,frame=0,last=0;
-  function redraw(){
-   pair.forEach((group,i)=>{
-    const side=i?1:-1;
-    group.setAttribute('transform','translate(320 275) rotate('+(-31+5*x)+') translate('+(side*(118+8*y))+' '+(side*x*13)+') rotate('+(side*(x*13-y*18))+')')
-   })
-  }
-  resetArt=()=>{cancelAnimationFrame(frame);frame=tx=ty=x=y=0;redraw()};
-  function tick(now){
-   frame=0;if(!enabled()||gate.hidden)return resetArt();
-   const mix=1-Math.exp(-Math.min(42,now-last)/135);last=now;
-   x+=(tx-x)*mix;y+=(ty-y)*mix;redraw();
-   if(Math.abs(tx-x)+Math.abs(ty-y)>.002)frame=requestAnimationFrame(tick)
-  }
-  function move(a,b){
-   if(!enabled()||gate.hidden||!svg.clientWidth)return;
-   tx=a;ty=b;if(!frame){last=performance.now();frame=requestAnimationFrame(tick)}
-  }
-  gate.addEventListener('pointermove',e=>{
-   if(e.pointerType==='mouse')move(2*e.clientX/innerWidth-1,2*e.clientY/innerHeight-1)
-  },{passive:true});
-  gate.addEventListener('pointerleave',()=>move(0,0));
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)resetArt()});
-  gate.querySelectorAll('.switch button').forEach((button,i)=>button.addEventListener('click',()=>{
-   move(i ? .68 : -.65,i ? .54 : -.44);
-   animate(gate.querySelector('h1'),[{opacity:.4,transform:'translateY(6px)'},{opacity:1,transform:'none'}],260)
-  }))
  }
  function positions(nav){
   if(!enabled()||!nav.clientWidth)return;
@@ -156,5 +126,5 @@ const LinkMotion=(()=>{
   const done=()=>{if(photo===current){forgetPhoto();dialog.close()}};
   if(job)job.finished.then(done,done);else done()
  }
- return {animate,enabled,theme,rings,positions,reorder,history,arrived,press,forgetPhoto,zoom,dismiss,toggle,get muted(){return muted},get reduced(){return preference.matches||muted}}
+ return {animate,enabled,theme,positions,reorder,history,arrived,press,forgetPhoto,zoom,dismiss,toggle,get muted(){return muted},get reduced(){return preference.matches||muted}}
 })();

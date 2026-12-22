@@ -1,5 +1,6 @@
 /** Independent MakeRealm accounts and private rooms. All SQL values are bound. */
 import {timingSafeEqual} from "node:crypto";
+import {Buffer} from "node:buffer";
 import {changeTotp,fail,factorVersion,features,limit,resetEmailProof,revokeDevice,securityInfo,
   sessionDevice,sha,startEmail,verifyEmail,verifyTotp} from "./guard.ts";
 export {limit,sha};
@@ -53,13 +54,16 @@ export async function auth(req: Request, env: any): Promise<number> {
 
 export async function snapshot(db: any, uid: number, selectedRoom: number|null = null) {
   const [profile,list] = await db.batch([
-    db.prepare(`SELECT u.id,u.username,v.avatar FROM users u
-      LEFT JOIN user_avatars v ON v.uid=u.id WHERE u.id=?`).bind(uid),
+    db.prepare(`SELECT u.id,u.username,v.avatar,COALESCE(p.display_name,'') displayName,
+      COALESCE(p.portrait,'') portrait FROM users u LEFT JOIN user_avatars v ON v.uid=u.id
+      LEFT JOIN user_profiles p ON p.uid=u.id WHERE u.id=?`).bind(uid),
     // One indexed history lookup per joined room, independent of group size.
     db.prepare(`SELECT r.id,r.name,r.owner,r.key_id,CASE WHEN r.owner=s.uid THEN r.invite END invite,
-      (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar))
-       FROM (SELECT u.id member,u.username label,v.avatar FROM members m
+      (SELECT json_group_array(json_object('id',member,'username',label,'avatar',avatar,
+                 'displayName',COALESCE(display_name,''),'portrait',COALESCE(portrait,'')))
+       FROM (SELECT u.id member,u.username label,v.avatar,p.display_name,p.portrait FROM members m
              JOIN users u ON u.id=m.uid LEFT JOIN user_avatars v ON v.uid=m.uid
+             LEFT JOIN user_profiles p ON p.uid=m.uid
              WHERE m.rid=r.id ORDER BY m.rowid)) roster,
       t.id mid,t.ts,t.uid,a.username,substr(t.text,1,100) snippet,t.ai,t.name filename,t.mime
       FROM members s JOIN rooms r ON r.id=s.rid
@@ -219,19 +223,137 @@ async function manageAccount(req: Request, env: any, uid: number, path: string, 
   return Response.json({ok:true});
 }
 
+const portraitPrefix="data:image/jpeg;base64,";
+const badPhoto=():never=>fail("请使用 128 × 128 的 JPEG 头像，最大 32 KB");
+// Accept only a small, structurally valid JPEG. Remove application metadata and
+// comments (including EXIF location) before storing the image outside the roster.
+function jpeg(raw:string) {
+  if(raw.length>43692) badPhoto();
+  const bytes=Buffer.from(raw,"base64");
+  if(bytes.length>32768||bytes.toString("base64")!==raw||bytes[0]!==255||bytes[1]!==216) badPhoto();
+  const chunks=[bytes.subarray(0,2)];
+  let i=2,components=0,scans=0,huffman=false,quant=false;
+  while(i+1<bytes.length) {
+    const start=i;
+    if(bytes[i++]!==255) badPhoto();
+    while(bytes[i]===255)i++;
+    const tag=bytes[i++];
+    if(tag===0xd9 && scans && i===bytes.length) {
+      chunks.push(bytes.subarray(start,i));
+      return Buffer.concat(chunks).toString("base64");
+    }
+    if(i+2>bytes.length) badPhoto();
+    const n=bytes.readUInt16BE(i),end=i+n;
+    if(n<2||end>bytes.length) badPhoto();
+    if(tag===0xfe||(tag>=0xe0 && tag<=0xef)) {i=end;continue}
+    if(tag===0xc0||tag===0xc1||tag===0xc2) {
+      if(components||n<11||bytes[i+2]!==8||bytes.readUInt16BE(i+3)!==128||bytes.readUInt16BE(i+5)!==128) badPhoto();
+      components=bytes[i+7];
+      if(![1,3].includes(components)||n!==8+3*components) badPhoto();
+    } else if(tag===0xdb && n>=67) quant=true;
+    else if(tag===0xc4 && n>=20) huffman=true;
+    else if(tag===0xda) {
+      if(!components||!huffman||!quant||++scans>48||n<8||bytes[i+2]>components||n!==6+2*bytes[i+2]) badPhoto();
+      i=end;
+      while(i<bytes.length) {
+        if(bytes[i]!==255) i++;
+        else if(bytes[i+1]===0 || (bytes[i+1]>=0xd0 && bytes[i+1]<=0xd7)) i+=2;
+        else break;
+      }
+      if(i===end) badPhoto();
+      chunks.push(bytes.subarray(start,i));
+      continue;
+    } else if(tag!==0xdd||n!==4) badPhoto();
+    chunks.push(bytes.subarray(start,end));
+    i=end;
+  }
+  return badPhoto();
+}
+
+async function profileBody(req:Request) {
+  const max=49152;
+  if(Number(req.headers.get("Content-Length"))>max) fail("请求过大",413);
+  // A chunked request can lack Content-Length.
+  if(!req.body) fail("请求格式不正确");
+  const reader=req.body.getReader(),chunks:Uint8Array[]=[];
+  let size=0;
+  for(;;) {
+    const {done,value}=await reader.read();
+    if(done)break;
+    size+=value.length;
+    if(size>max) {void reader.cancel().catch(()=>{});fail("请求过大",413)}
+    chunks.push(value);
+  }
+  try{return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))}
+  catch{fail("请求格式不正确")}
+}
+
+async function updateProfile(req:Request,env:any) {
+  const uid=await auth(req,env),db=env.DB;
+  await limit(db,"avatar:"+uid,24);
+  const d=await profileBody(req);
+  if(!d||typeof d.displayName!=="string"||typeof d.portrait!=="string"||
+     !Number.isInteger(d.avatar)||d.avatar<0||d.avatar>8) fail("请检查个人资料");
+  const label=d.displayName.normalize("NFC").trim();
+  if([...label].length>24||/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]|(?!(?:\u200C|\u200D))\p{Cf}/u.test(d.displayName)||
+     (label&&!/[^\p{Z}\p{Cf}\p{M}]/u.test(label))) fail("显示名最多 24 个字符，请移除不可见字符");
+  let portrait=d.portrait;
+  const keep=portrait.startsWith("/api/portraits/");
+  let data="";
+  if(portrait.startsWith(portraitPrefix)) {
+    data=jpeg(portrait.slice(portraitPrefix.length));
+    portrait="/api/portraits/"+uid+"/"+random(16)+".jpg";
+  } else if(!keep&&portrait!==""&&!/^art:[0-5]$/.test(portrait)) fail("请选择有效的头像");
+
+  // Check the session again inside the transaction. The browser might have
+  // signed out while uploading the photo. Use one expiry cutoff for all writes.
+  const live="SELECT uid FROM sessions WHERE token=? AND uid=? AND expires>?";
+  const session=[await token(req),uid,now()];
+  // Retaining a photo requires a match on this account's *current* URL.
+  const save=keep?
+    db.prepare("UPDATE user_profiles SET display_name=?,revision=revision+1 WHERE uid=("+live+") AND portrait=? RETURNING uid")
+      .bind(label,...session,portrait):
+    db.prepare("INSERT INTO user_profiles(uid,display_name,portrait,revision) SELECT ?,?,?,1 WHERE EXISTS("+live+") "+
+      "ON CONFLICT(uid) DO UPDATE SET display_name=excluded.display_name,portrait=excluded.portrait,revision=revision+1 RETURNING uid")
+      .bind(uid,label,portrait,...session);
+  const writes=[save,db.prepare("INSERT INTO user_avatars(uid,avatar) SELECT uid,? FROM user_profiles "+
+    "WHERE uid=("+live+") AND portrait=? ON CONFLICT(uid) DO UPDATE SET avatar=excluded.avatar").bind(d.avatar,...session,portrait)];
+  if(!keep) writes.push(data?
+    db.prepare("INSERT INTO user_portraits(uid,data) SELECT ?,? WHERE EXISTS("+live+") ON CONFLICT(uid) DO UPDATE SET data=excluded.data")
+      .bind(uid,data,...session):
+    db.prepare("DELETE FROM user_portraits WHERE uid=("+live+")").bind(...session));
+  const [changed]=await db.batch(writes);
+  if(!changed.results.length) {
+    await auth(req,env);
+    fail("头像已更改，请刷新资料后重试",409);
+  }
+  return snapshot(db,uid);
+}
+
 export async function rooms(req: Request, env: any, path: string): Promise<Response|null> {
   const db = env.DB;
   if(req.method==="GET" && path==="/api/features") return Response.json(features(env));
   if(req.method==="GET" && path==="/api/account") return securityInfo(env,await auth(req,env),await token(req));
   if(req.method==="GET" && path==="/api/me") return snapshot(db,await auth(req,env));
+  const image=/^\/api\/portraits\/([1-9]\d{0,15})\/[0-9a-f]{32}\.jpg$/.exec(path);
+  if(req.method==="GET"&&image) {
+    const uid=await auth(req,env);
+    const row=await db.prepare("SELECT f.data FROM user_profiles p JOIN user_portraits f ON f.uid=p.uid "+
+      "WHERE p.uid=? AND p.portrait=? AND (p.uid=? OR EXISTS (SELECT 1 FROM members a "+
+      "JOIN members b ON a.rid=b.rid WHERE a.uid=? AND b.uid=p.uid))").bind(Number(image[1]),path,uid,uid).first();
+    if(!row) fail("头像不可用",404);
+    return new Response(Buffer.from(row.data,"base64"),{headers:{"Content-Type":"image/jpeg",
+      "Cache-Control":"private, no-store","Content-Security-Policy":"default-src 'none'; sandbox"}});
+  }
   if(req.method==="GET" && path==="/api/events") {
     const uid = await auth(req,env);
     const {results} = await db.prepare(`SELECT r.id,
       COALESCE((SELECT MAX(id) FROM messages WHERE rid=r.id),0) lastId,
       r.owner || ':' || CASE WHEN r.owner=s.uid THEN r.invite ELSE '' END || ':' ||
       (SELECT GROUP_CONCAT(entry,',') FROM (
-        SELECT m.uid || '.' || COALESCE(v.avatar,'-') entry FROM members m
-        LEFT JOIN user_avatars v ON v.uid=m.uid WHERE m.rid=r.id ORDER BY m.uid)) rev
+        SELECT m.uid || '.' || COALESCE(v.avatar,'-') || '.' || COALESCE(p.revision,0) entry FROM members m
+        LEFT JOIN user_avatars v ON v.uid=m.uid LEFT JOIN user_profiles p ON p.uid=m.uid
+        WHERE m.rid=r.id ORDER BY m.uid)) rev
       FROM members s JOIN rooms r ON r.id=s.rid WHERE s.uid=? ORDER BY s.rowid`).bind(uid).all();
     return Response.json({rooms:results});
   }
@@ -240,10 +362,11 @@ export async function rooms(req: Request, env: any, path: string): Promise<Respo
     "/api/account/totp/start","/api/account/totp/enable","/api/account/totp/disable",
     "/api/account/email/start","/api/account/email/verify"].includes(path);
   const email = path==="/api/email/start" || path==="/api/email/reset";
-  if(req.method!=="POST" || (!match && !account && !email && !["/api/login","/api/register","/api/logout","/api/reset","/api/rooms","/api/join","/api/avatar"].includes(path))) return null;
+  if(req.method!=="POST" || (!match && !account && !email && !["/api/login","/api/register","/api/logout","/api/reset","/api/rooms","/api/join","/api/avatar","/api/profile"].includes(path))) return null;
   const origin = req.headers.get("Origin");
   if(origin && origin!==new URL(req.url).origin) fail("请求来源不匹配",403);
   if(!req.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) fail("请使用 JSON 请求");
+  if(path==="/api/profile") return updateProfile(req,env);
   if(Number(req.headers.get("Content-Length"))>8192) fail("请求过大",413);
   const d: any = await req.json().catch(()=>null);
   if(!d || typeof d!=="object" || Array.isArray(d)) fail("请求格式不正确");

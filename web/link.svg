@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="16" fill="#252528"/><g transform="translate(8,12) rotate(-32 24 20)" fill="none" stroke="white" stroke-width="4.6"><circle cx="15" cy="20" r="11.6"/><circle cx="33" cy="20" r="11.6"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="stone" x2="0.64" y2="1">
+      <stop stop-color="#353c55"/>
+      <stop offset=".43" stop-color="#171c30"/>
+      <stop offset="1" stop-color="#090e1d"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".95" cy=".96" r=".82">
+      <stop stop-color="#435693" stop-opacity=".72"/>
+      <stop offset=".78" stop-color="#2a3365" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1=".22" y1="0" x2=".78" y2="1">
+      <stop stop-color="#cfddff" stop-opacity=".7"/>
+      <stop offset=".18" stop-color="#94a9e6" stop-opacity=".2"/>
+      <stop offset=".65" stop-color="#8b9db8" stop-opacity=".03"/>
+      <stop offset="1" stop-color="#afc5ff" stop-opacity=".35"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="126" height="126" rx="30" fill="url(#stone)"/>
+  <rect x="1.7" y="1.7" width="124.6" height="124.6" rx="29.3" fill="url(#light)" stroke="url(#edge)" stroke-width="1.4"/>
+  <path fill="#fff" transform="translate(16 28) scale(2)" d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/>
+</svg>

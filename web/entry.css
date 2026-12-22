@@ -1,205 +1,307 @@
-/* Sign in and first conversation. The sculpture and controls share one light field. */
-#gate,#welcome{
- --blue:#065cca;--sky:#e4edfc;--mist:#e4e1fa;--paper:#f7f9fc;--haze:#ffffffba;
- --pane:#ffffff90;--rim:#ffffffea;--etch:#3448651e;--tintfield:#6078b20f;
- --frost:#ffffffa3;--depth:0 28px 76px -26px #273b681c,0 6px 20px -8px #273b6810;
- --quiet:#526076;--shade-ink:#192642;--art-ink:#364f92;--cast:#455c9a3a;
- --light:radial-gradient(ellipse 44% 37% at 29% 47%,var(--haze),transparent 88%),
-   radial-gradient(ellipse 46% 61% at 40% 65%,var(--mist),transparent),
-   radial-gradient(ellipse 66% 66% at 20% 18%,var(--sky),transparent),
-   linear-gradient(140deg,var(--paper) 18%,var(--sky) 82%,var(--paper));
- --accent:var(--blue);--link:var(--blue);
-}
-[data-theme=dark] :is(#gate,#welcome){
- --blue:#8bbaff;--sky:#192441;--mist:#272745;--paper:#080e1b;--haze:#6076b033;
- --pane:#1b2234ad;--rim:#ffffff1c;--etch:#dfeaff20;--tintfield:#02071839;
- --frost:#ffffff09;--depth:0 28px 76px -26px #04051460,0 6px 20px -8px #0002;
- --quiet:#c0c9dc;--shade-ink:#f2f6ff;--art-ink:#a7b3de;--cast:#01030b88;
-}
+/* Light on the lake. Both forms sit in one optical plane. */
 #gate{
- --panel-w:clamp(400px,32vw,458px);--side-gap:clamp(4vw,calc(50vw - 560px),22vw);
- --axis:calc((100vw - var(--panel-w))/2);
- --top:max(3.3vh,env(safe-area-inset-top),22px);
- --art-w:min(calc(var(--axis) * 1.63),40vw,61svh,575px);
- --art-y:calc(50svh - 31px);
- --fg:var(--shade-ink);--dim:var(--quiet);--muted:#626e81;--glow:#4784df;
- color:var(--fg);background:var(--light);padding:calc(var(--top) + 52px) var(--side-gap) 50px;
- scrollbar-gutter:auto;
+ --fg:#182132;--primary:#192334;--dim:#4c586e;--muted:#626f82;--link:#334f7a;--accent:#4b6b95;
+ --edge:#3b4b6426;--line:#33435b20;--field:#fff9;--active:#ffffffea;--chip:#34476211;--submit:white;
+ --glass:linear-gradient(142deg,#f8fbfff0,#f3f5f9cb);--rim:#fffd;--ring:0 0 0 3px #5b799726;
+ position:fixed;inset:0;z-index:7;display:flex;flex-direction:row;align-items:flex-start;padding:94px 0 56px;
+ background:#192940;isolation:isolate;scrollbar-gutter:auto;color:var(--fg);overscroll-behavior:contain
 }
-[data-theme=dark] #gate{--muted:#a7afc1;--glow:#78adff;--active:#344059}
-#gate .mast{top:var(--top);left:clamp(26px,4vw,68px);right:clamp(26px,4vw,68px)}
-#gate .wordmark{color:var(--fg);gap:8px;font-weight:620;letter-spacing:.06em;font-size:17px}
-#gate .wordmark svg{width:33px;height:31px}
-#gate .themes,#gate #playArt{
- background:var(--pane);backdrop-filter:blur(20px) saturate(1.15);
- box-shadow:inset 0 0 0 1px var(--rim),0 3px 7px #273b6807;
+[data-theme=dark] #gate{
+ --fg:#f7f8fb;--primary:#f3f6fa;--dim:#c3cddb;--muted:#a5b0c1;--link:#d4e5ff;--accent:#b4c9ed;--submit:#152133;
+ --glass:linear-gradient(142deg,#172438e6,#0d192bc4);--rim:#e0eeff3d;--edge:#d4e2ff2e;--line:#dde6ff24;--field:#0b152557;--active:#152135;--chip:#ffffff13
 }
-#gate .themes button{color:var(--quiet)}
-#gate .themes button[aria-pressed=true]{color:var(--fg);box-shadow:0 1px 4px #152c4f20}
-#gate #signature{display:contents;color:var(--fg)}
-#signature>span{position:fixed;left:var(--axis);top:calc(var(--art-y) + var(--art-w)*.423 + 14px);
- translate:-50% 0;font-size:clamp(31px,3vw,48px);white-space:nowrap;line-height:1.2;
- font-weight:610;letter-spacing:-.058em;color:var(--fg)}
-#signature b{color:inherit;font-weight:340}
-#gate #playArt{position:absolute;top:var(--top);right:calc(clamp(26px,4vw,68px) + 115px);
- width:38px;height:38px;margin:0;border:0;color:var(--quiet)}
-#gate #playArt:hover{background-color:var(--active);color:var(--fg)}
-#gate #playArt svg{width:15px;height:15px}
-#gate #scenery{
- inset:auto;position:fixed;left:var(--axis);top:var(--art-y);translate:-50% -50%;overflow:visible;
- display:grid;margin:0;width:var(--art-w);height:calc(var(--art-w)*.86);
- background:none!important;color:var(--art-ink)!important;
+#gate #scenery,#gate:has(#register[aria-pressed=true]) #scenery{
+ display:block;position:fixed;inset:0;width:auto;height:auto;overflow:hidden;margin:0;z-index:-1;background:#1c2c43!important
 }
 #gate #scenery:after{
- content:"";width:70%;height:9%;inset:auto auto 1% 15%;opacity:.85;
- background:radial-gradient(ellipse at center,var(--cast),transparent 65%);
- filter:blur(8px);transform:rotate(-4deg);z-index:-1;
+ background:linear-gradient(#14264235,transparent 23%,transparent 66%,#05132345 87%,#03102085);
+ transition:background-color 1s
 }
-#gate #scenery canvas{top:0;left:0;width:100%;height:100%}
-#gate #scenery svg{width:75%;margin:0;max-height:100%;stroke-width:1.1}
-#gate #scenery.relief svg{display:none}
-#gate #access{
- margin:auto 0 auto auto;width:var(--panel-w);padding:clamp(32px,3.5vw,49px) clamp(30px,3.1vw,44px) clamp(29px,3vw,41px);
- border-radius:38px;background:var(--pane);backdrop-filter:blur(48px) saturate(1.35);
- border:1px solid var(--rim);box-shadow:var(--depth);color:var(--fg)
+[data-theme=dark] #gate #scenery:after{background-color:#09132726}
+#vista{
+ position:absolute;top:50%;left:30%;width:max(100vw,177.69dvh);aspect-ratio:1672/941;
+ transform:translate(-30%,-50%);transform-origin:30% 40%;transition:transform 1.6s cubic-bezier(.3,0,.15,1)
 }
-#gate #access h1,#welcome h2{
- font-size:clamp(28px,2.15vw,34px);font-weight:630;letter-spacing:-.026em;text-align:center
+#gate[data-step="0"] #vista{transform:translate(-30%,-50%) scale(1.045)}
+#gate[data-step="1"] #vista{transform:translate(-30%,-50%) scale(1.085)}
+#gate[data-step="2"] #vista{transform:translate(-30%,-50%) scale(1.125)}
+#gate #vista img,#gate #scenery #glints{position:absolute;inset:0;width:100%;height:100%;animation:none}
+#glints{mix-blend-mode:screen}
+#gate .mast{left:4.6vw;right:4.6vw;top:max(3.5svh,env(safe-area-inset-top),21px);color:white}
+#gate .wordmark{color:white;letter-spacing:.15em;font-size:17px;font-weight:550;gap:12px}
+#gate .wordmark svg{width:36px;height:34px}
+.galleryControls{display:flex;gap:10px;align-items:center}
+#gate .themes,#gate #playArt,#gate #tourPreview{
+ border:1px solid #ffffff4a;box-shadow:0 2px 14px #1018270b;background:#1627424a;backdrop-filter:blur(18px) saturate(130%);color:white
 }
-#gate #intro{margin:7px 0 25px;font-size:14px;text-align:center;line-height:1.5}
-#gate .switch{padding:3px;margin:0 0 22px;background:var(--tintfield);border-radius:50px;box-shadow:inset 0 0 0 1px #4b679b06}
-#gate .switch:before{border-radius:50px;left:3px;top:3px;bottom:3px;width:calc(50% - 3px);box-shadow:0 1px 4px #142c5224}
-#gate .switch button{font-size:14px;padding:6px 0}
-#gate .switch button[aria-pressed=true]{font-weight:600}
-#gate #access label[for]{
- clip-path:inset(50%);height:1px;width:1px;overflow:hidden;position:absolute;margin:0;white-space:nowrap
+#gate #playArt{margin:0;width:40px;height:40px;padding:0}
+#gate .themes button{color:#fffffff2}
+#gate .themes button[aria-pressed=true]{background:#f5f7fc;color:#23324a}
+#gate .themes button[aria-pressed=false]:hover,#gate #playArt:hover,#gate #tourPreview:hover{background:#ffffff36}
+#gate #signature{display:flex;position:fixed;inset:auto auto 6.5% 4.6vw;width:auto;align-items:baseline;gap:2.2vw;letter-spacing:-.064em;font-weight:580;font-size:clamp(33px,4.25vw,90px);color:white}
+#signature b,aside header strong b{font-family:inherit;font-style:normal;font-weight:350;letter-spacing:-.05em;color:inherit}
+#gate #tourPreview{border-radius:50px;font-weight:500;padding:10px 15px 10px 18px;gap:11px;letter-spacing:.045em;font-size:13px;align-self:center}
+#tourPreview svg{transition:transform .25s var(--ease)}
+#tourPreview:hover svg{transform:translateX(3px)}
+#gate[data-step] #tourPreview{visibility:hidden}
+#gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{
+ flex:none;width:clamp(412px,31.6vw,460px);padding:clamp(28px,2.7vw,42px) clamp(30px,2.8vw,43px) 23px;
+ margin:auto clamp(56px,9vw,260px) auto auto;backdrop-filter:blur(35px) saturate(135%);background:var(--glass);
+ border:1px solid var(--rim);border-radius:32px;box-shadow:0 20px 80px -24px #04112a50,0 2px 5px #10203b0c,inset 0 1px #fff1
 }
-#gate #access .entry{
- border-radius:15px;margin-top:10px;height:52px;gap:12px;
- border-color:var(--etch);background:var(--frost);color:var(--quiet)
+#gate #access h1{font-size:31px;font-weight:660;line-height:1.32;letter-spacing:-.035em}
+#intro{font-size:14px;margin:6px 0 26px;color:var(--dim)}
+#gate label[for]{margin:16px 0 7px;font-size:13px;font-weight:550}
+#gate .entry{height:48px;border-radius:14px}
+#gate .entry input{font-size:15px}
+#gate .authOptions{margin:12px 0 0}
+#gate .authOptions label{font-size:13px}
+#gate #forgot,#gate .switch button,.guideText{color:var(--link);font-weight:550}
+#gate .switch{display:flex;align-items:center;justify-content:center;gap:3px;background:none;margin:14px 0 0;padding:0;font-size:13px;color:var(--dim)}
+#gate .switch button{flex:none;font-size:inherit;padding:10px 4px}
+#gate .switch:before,#gate .switch button[aria-pressed=true]{display:none}
+#gate #enter,#guideNext{height:48px;border-radius:15px;margin-top:19px;font-size:15px;background:var(--primary);box-shadow:0 3px 7px #14203214;letter-spacing:.045em}
+#gate .identityLink{border-radius:14px;min-height:45px;font-size:13px;padding:8px;gap:7px;background-color:var(--field)}
+#gate .identityLink:hover{background:var(--active)}
+#gate .otherWays{margin-top:12px;gap:8px}
+#gate .otherWays:before{display:none}
+#gate #server{background:transparent;max-width:100%;white-space:normal;font-size:12px;margin:0 auto;padding:7px}
+#gate #hint{line-height:1.6}
+#gate #journey{padding-top:22px;padding-bottom:29px}
+#journey header,.guideFoot,#guideProgress,.sampleFaces,.exampleHead,.myLine,.orbitPair{display:flex;align-items:center}
+#journey header{justify-content:space-between}
+#guideSkip{font-size:14px;color:var(--dim);margin-right:-9px}
+#guideProgress button{padding:0 3px;height:38px}
+#guideProgress button:before{content:'';width:20px;background:var(--dim);opacity:.3;height:4px;border-radius:5px;transition:width .38s var(--ease)}
+#guideProgress button[aria-current=step]:before{background:var(--fg);opacity:1;width:36px}
+#guidePage h2{font-size:25px;letter-spacing:-.025em;outline:0}
+#guidePage p{font-size:14px;line-height:1.75;margin-top:10px;min-height:5.25em}
+.guideFoot{gap:10px;margin-top:22px}
+#guideNext{flex:1;margin:0;color:var(--submit)}
+#guidePrev{height:48px;width:48px;background:var(--chip);color:var(--fg)}
+.guideAction{min-height:44px;display:flex;align-items:center}
+.guideText{padding:11px 12px;margin-left:-12px;gap:7px}
+.guideText:after{content:'↗';font-family:system-ui}
+.lesson{height:193px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.sampleFaces{justify-content:center;position:relative}
+.sampleFaces>img,.sampleFaces .avatar{width:52px;height:52px;flex:none;border-radius:50%;border:2px solid #fff;box-shadow:0 7px 18px -7px #14243f56}
+.sampleFaces>*+*{margin-left:-9px}
+.sampleFaces img:nth-child(even){height:66px;width:66px;z-index:1}
+.sampleFaces .avatar{width:94px;height:94px;z-index:2;font-size:33px}
+.lesson>strong{font-weight:500;font-size:16px;max-width:100%}
+#guideFace{overflow:hidden}
+#guideFace img{width:100%;height:100%;object-fit:cover}
+.example{width:100%;font-size:14px}
+.exampleHead{gap:10px}.exampleHead small{margin-left:auto;font-size:12px}
+.exampleHead img,.myLine .avatar{width:32px;height:32px;border-radius:50%}
+.sampleLine{padding-left:42px}
+.myLine{margin-top:16px;gap:10px}
+.myLine span+span{background:var(--field);padding:9px 13px;border-radius:14px;letter-spacing:-.02em}
+.myLine.quoted span+span{box-shadow:inset 3px 0 #b47449}
+.orbitPair>*{width:88px;height:88px;display:grid;place-items:center;border-radius:50%;box-shadow:0 8px 20px -12px #071a36aa;border:2px solid #fff;font-size:30px}
+.orbitBrand{background:#172336ed;backdrop-filter:blur(6px);margin-left:-13px;color:white;animation:orbitMeet 1.2s var(--ease)}
+@keyframes orbitMeet{from{transform:translateX(38px) rotate(35deg)}}
+@media(min-width:801px) and (max-width:1100px){
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{width:380px;margin-right:4vw;padding-inline:26px}
+ #vista{left:25%;width:max(108vw,min(177.69dvh,152vw))}
+ #gate #signature{font-size:3.65vw;left:3vw}
+ #gate #tourPreview{padding:9px 12px}
 }
-#gate #access .entry input{font-size:16px}
-#gate #access .entry input::placeholder{font-size:15px}
-#gate #access .entry:focus-within{
- color:var(--blue);background:var(--active);border-color:var(--blue);box-shadow:0 0 0 3px #488bfa20
-}
-#gate #access label:has(#registrationCode){margin-top:12px}
-#gate #quality{margin:10px 4px 6px}
-#gate #hint{font-size:13px}
-#gate .authOptions{margin:11px 3px 0}
-#gate .authOptions label,#gate #forgot{display:flex;min-height:32px;font-size:13px;font-weight:460}
-#gate #forgot{color:var(--blue);padding:0}
-#gate #forgot:hover{text-decoration:underline}
-#gate .authOptions input{appearance:none;display:grid;place-content:center;padding:0;width:17px;height:17px;
- border-radius:5px;background:var(--frost);border:1px solid #7b899d88;transition:background .16s}
-#gate .authOptions input:checked{background:#0865ce;border-color:transparent}
-#gate .authOptions input:checked:before{content:"";display:block;width:8px;height:4px;border-left:2px solid white;
- border-bottom:2px solid white;transform:translateY(-1px) rotate(-45deg)}
-#gate .authOptions input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-#gate #enter,#welcome #create{
- border-radius:30px;font-weight:600;font-size:16px;margin-top:18px;min-height:48px;
- background:linear-gradient(178deg,#086bdb,#005dc6);box-shadow:0 4px 10px -4px #116fed52,inset 0 1px 1px #ffffff55;
- --submit:#fff;
-}
-#gate #enter:enabled{color:var(--submit)}
-#gate .otherWays{margin-top:21px;gap:10px;flex-wrap:wrap}
-#gate .otherWays:before{background:var(--etch)}
-#gate .identityLink{
- min-height:45px;gap:7px;border:1px solid var(--etch);border-radius:26px;background:var(--frost);
- color:var(--fg);font-size:14px;padding:8px 12px;transition:background .22s,transform .3s var(--spring)
-}
-#gate .identityLink:hover{background:var(--active);transform:translateY(-1px)}
-#gate .identityLink:active{transform:scale(.98)}
-#gate .identityLink svg{width:18px;height:18px}
-#welcome{padding:32px;background:var(--light);color:var(--shade-ink)}
-#welcome .welcomeMark canvas{width:min(27vw,37vh,320px);height:min(23vw,32vh,270px);filter:drop-shadow(0 14px 13px #47537516)}
-#welcome .row{gap:12px}
-#welcome #create,#welcome #join{border-radius:40px;font-size:14px;padding:0 23px;min-height:44px;margin:0}
-#welcome #join{box-shadow:inset 0 0 0 1px var(--rim);background:var(--frost);color:var(--blue)}
-#welcome #join:hover{background:var(--active)}
-@media(min-width:801px) and (max-width:1050px){
- #gate{--side-gap:4vw;--panel-w:385px;--art-w:min(calc(var(--axis)*1.56),53svh)}
- #gate #access{padding:30px 27px 28px}
+@media(min-width:801px) and (max-aspect-ratio:6/5){
+ #vista{width:177.69dvh;left:23%}
 }
 @media(max-width:800px){
- #gate{display:flex;flex-direction:column;--top:max(18px,env(safe-area-inset-top));
-  padding:calc(var(--top) + 49px) 21px max(25px,env(safe-area-inset-bottom));--plate:100%;
-  --art-w:min(25vh,212px);--art-y:0px}
- #gate .mast{left:22px;right:22px}
- #gate .wordmark{font-size:16px;gap:5px}
- #gate .wordmark svg{width:29px}
- #gate #signature>span{display:none}
- #gate #playArt{right:170px;width:44px;height:44px}
- #gate #scenery,#gate:has(#register[aria-pressed=true]) #scenery{
-   flex:none;position:relative;inset:auto;translate:0;margin:auto auto 15px;
-   width:var(--art-w);height:calc(var(--art-w)*.86);display:grid
- }
- #gate #scenery svg{stroke-width:2px}
- #gate #access,#gate:has(#register[aria-pressed=true]) #access{
-  width:min(100%,374px);margin:0 auto auto;background:none;border:none;box-shadow:none;padding:0;backdrop-filter:none;
- }
+ #gate{padding:clamp(192px,35svh,420px) 14px max(18px,env(safe-area-inset-bottom));flex-direction:column;--artH:clamp(275px,48svh,590px)}
+ #gate #scenery,#gate:has(#register[aria-pressed=true]) #scenery{position:absolute;bottom:auto;height:100%;min-height:100%;background:linear-gradient(#263859,#1b2d47 48%,#122238)!important}
+ #vista{top:calc(var(--artH) * .5);left:min(50%,var(--artH) * .532);width:max(100vw,calc(var(--artH) * 1.778))}
+ #gate #scenery:after{background:linear-gradient(#1326443d,transparent 18%,transparent calc(var(--artH)*.69),#1b2d47 var(--artH),#112136 100%)}
+ #gate .mast{top:max(16px,env(safe-area-inset-top));left:5%;right:5%}
+ #gate .wordmark{font-size:14px;gap:7px}
+ #gate .wordmark svg{width:28px}
+ #gate .themes{padding:2px}
+ #gate .themes button{width:30px;height:30px}
+ #gate #playArt{height:35px;width:35px}
+ .galleryControls{gap:6px}
+ #gate #signature{position:absolute;left:5%;bottom:auto;top:calc(clamp(192px,35svh,420px) - 49px)}
+ #signature>span{display:none}
+ #gate #tourPreview{padding:7px 12px;gap:5px;font-size:12px}
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{width:min(100%,434px);margin:0 auto auto;border-radius:27px;padding:25px 24px 14px}
+ #gate #journey{padding-top:13px;padding-bottom:23px}
  #gate #access h1{font-size:27px}
- #gate #intro{margin:6px 0 21px}
- #gate .authOptions{margin-top:9px}
- #gate .authOptions label,#gate #forgot{min-height:36px}
- #gate #enter{margin-top:13px}
- #gate .switch{margin-bottom:18px}
- #gate .otherWays{gap:8px;margin-top:17px}
- #gate .otherWays:before{margin-bottom:6px}
- #gate .identityLink{gap:6px;font-size:14px;padding:7px 9px}
- #gate .identityLink svg{width:17px;height:17px}
-}
-@media(max-height:720px){
- #gate{--top:14px}
- #gate #access .entry{height:47px}
- #gate #intro{margin:6px 0 17px}
- #gate #enter{margin-top:10px}
- #gate .switch{margin-bottom:16px}
- #gate .otherWays{margin-top:16px}
- #gate .authOptions{margin-top:9px}
-}
-@media(max-width:800px) and (max-height:745px){#gate{--art-w:min(18svh,140px)}}
-@media(max-width:800px) and (max-height:655px){
- #gate #scenery,#gate:has(#register[aria-pressed=true]) #scenery,#gate #playArt{display:none}
- #gate #access,#gate:has(#register[aria-pressed=true]) #access{margin:auto}
-}
-@media(max-width:355px){
- #gate{padding-inline:16px}
- #gate .wordmark{font-size:14px;gap:4px}
- #gate .wordmark svg{width:23px}
- #gate .mast{left:16px;right:16px}
- #gate #playArt{right:163px;width:44px;height:44px}
- #gate .identityLink{font-size:13px;padding:6px 8px;gap:5px}
-}
-@media(max-height:640px) and (min-width:801px){
- #gate{padding-bottom:18px}
- #gate #access{padding-top:25px;padding-bottom:24px}
-}
-@media(prefers-reduced-transparency:reduce){
- #gate #access{backdrop-filter:none;background:var(--paper)}
-}
-/* Keep controls easy to reach on touch devices without enlarging their symbols. */
-@media(max-width:800px),(pointer:coarse){
- #gate .themes{padding:0;gap:0}
- #gate .themes button,#gate #togglePwd,#gate #playArt{width:44px;height:44px}
- #gate .switch button,#gate .authOptions label,#gate #forgot{min-height:44px}
- #gate #access .entry input{font-size:1.0625rem}
- #gate .authOptions{margin-top:4px}
- #gate #enter{margin-top:7px}
- #gate .identityLink{min-height:46px}
-}
-@media(min-width:801px) and (pointer:coarse){
- #gate #playArt{right:calc(clamp(26px,4vw,68px) + 144px)}
-}
-@media(max-width:800px) and (max-height:790px){
- #gate{--art-w:min(15svh,132px)}
- #gate #intro{margin-bottom:12px}
- #gate .switch{margin-bottom:12px}
+ #gate #intro{margin:5px 0 17px;font-size:13px}
+ #gate .entry input{font-size:16px}
+ #gate .entry{height:46px}
+ #gate label[for]{margin-top:13px}
+ #gate .authOptions{margin-top:5px}
+ #gate #enter{margin-top:9px}
+ #gate .switch{margin-top:6px}
  #gate .otherWays{margin-top:10px}
+ #gate .identityLink{font-size:13px;gap:5px;padding:7px}
 }
-@media(max-width:355px) and (min-height:656px){
- #gate .wordmark span{display:none}
+@media(max-width:360px){
+ #gate{padding-inline:8px}
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{padding-inline:16px}
+ #gate .identityLink{font-size:12px;gap:4px;padding:5px}
+ #gate #access h1{font-size:24px}
+ #gate .wordmark{font-size:13px}
+ #gate .themes button{width:27px;height:27px}
+ #guidePage h2{font-size:22px}
+ .sampleFaces>img{width:43px;height:43px}
+ .sampleFaces img:nth-child(even){height:54px;width:54px}
 }
-@media(prefers-reduced-transparency:reduce){
- #gate .themes,#gate #playArt{background:var(--paper);backdrop-filter:none}
+@media(min-width:801px) and (max-height:720px){
+ #gate{padding-top:68px;padding-bottom:22px}
+ #gate .mast{top:15px}
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{padding-block:23px 16px}
+ #gate #intro{margin-bottom:15px}
+}
+@media(prefers-reduced-motion:reduce){#gate *{transition:none!important;animation:none!important}}
+
+/* Dawn falls across the form. Keep the horizon uninterrupted. */
+#gate{--paper:#f2f5fa;--edge:#28385833;--field:#ffffffb5;--end:#f0f4f9f5;--haze:#eff3f9da;--dim:#434e62}
+[data-theme=dark] #gate{--paper:#122034;--end:#0e1b30fa;--haze:#0e1b31de;--field:#1221359c;--dim:#d0d9e6}
+#gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{
+ background:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:0
+}
+#gate #scenery:after{
+ background:linear-gradient(90deg,transparent 39%,var(--haze) 63%,var(--end) 100%),linear-gradient(transparent 72%,#06162f85);
+}
+#gate #access h1{font-weight:610;letter-spacing:-.035em}
+.accessHead{display:flex;align-items:center;justify-content:space-between;gap:9px}
+#gate .accessHead #tourPreview{font-size:13px;color:var(--link);gap:5px;letter-spacing:0;box-shadow:none;backdrop-filter:none;background:transparent;border:0;padding:10px 3px}
+#gate .accessHead #tourPreview:hover{color:var(--fg)}
+#gate .themes,#gate #playArt{background:var(--field);border-color:var(--line);color:var(--fg)}
+#gate .themes button{color:var(--dim)}
+#gate .themes button[aria-pressed=true]{background:var(--fg);color:var(--paper)}
+#gate .entry,#gate .identityLink{backdrop-filter:blur(18px)}
+#gate #signature{font-size:clamp(36px,4.4vw,86px);font-weight:610;letter-spacing:-.062em}
+#gate #signature b{font-weight:330}
+#gate #guidePage h2{font-weight:600}
+#gate #journey{min-height:485px}
+@media(min-width:801px) and (max-width:1100px){
+ #gate #scenery:after{background:linear-gradient(90deg,transparent 34%,var(--haze) 58%,var(--end)),linear-gradient(transparent 70%,#0814298a)}
+ #gate #signature{font-size:4.5vw}
+}
+@media(max-width:800px){
+ #gate{--landing:clamp(172px,calc(100svh - 500px),38svh);--artH:calc(var(--landing)*1.36);padding-top:var(--landing);background:var(--paper)}
+ #gate #scenery,#gate:has(#register[aria-pressed=true]) #scenery{height:var(--artH);min-height:0}
+ #gate #scenery:after{background:linear-gradient(#12213b52,transparent 25%,transparent 49%,var(--paper) 77%,var(--paper))}
+ #gate #signature{display:none}
+ #gate .themes,#gate #playArt{color:white;background:#0e203f46;border-color:#ffffff45}
+ #gate .themes button{color:#fffe}
+ #gate .themes button[aria-pressed=true]{color:#182339;background:white}
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{padding:9px 14px 0}
+ #gate .entry,#gate .identityLink{backdrop-filter:none}
+ #gate #journey{min-height:0}
+ #guidePage p{min-height:3.5em}
+ .lesson{height:180px}
+}
+@media(max-width:800px) and (max-height:695px){
+ #gate{--landing:max(130px,calc(100svh - 452px));padding-bottom:7px}
+ #gate #access h1{font-size:24px}
+ #gate #intro{margin:0 0 8px}
+ #gate label[for]{margin:7px 0 3px}
+ #gate .entry{height:42px}
+ #gate .authOptions{margin-top:0}
+ #gate .switch,#gate #enter{margin-top:2px}
+ #gate #enter,#gate .identityLink{height:44px}
+ .lesson{height:136px}
+ #guidePage p{min-height:0}
+ .guideFoot{margin-top:8px}
+}
+@media(max-width:800px) and (max-height:620px){
+ #gate #intro:not(.invited){position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
+ #gate .mast{top:9px}
+ #gate .wordmark span{font-size:12px}
+ #gate #journey{padding-top:0}
+}
+
+:root{--realm-art:url('/prism.webp')}
+:root[data-light=lake]{--realm-art:url('/shore.webp')}
+#gate #vista #refraction{position:absolute;inset:0;width:100%;height:100%;animation:none}
+#gate #changeScene{padding:0;width:40px;height:40px;border:1px solid var(--line);color:var(--fg);background:var(--field);backdrop-filter:blur(14px);border-radius:50%}
+#gate .galleryControls button#changeScene:hover{background:var(--active)}
+#gate #changeScene svg{width:19px;height:19px;margin:0;max-height:none}
+[data-light=prism] #gate{--haze:#eff2f9ed}
+[data-theme=dark][data-light=prism] #gate{--haze:#101522e3;--end:#0e1320f7;--paper:#0e1320;--field:#22293cb5}
+@media(min-width:801px){
+ [data-light=prism] #gate #scenery:after{background:linear-gradient(91deg,transparent 34%,var(--haze) 63%,var(--end)),linear-gradient(transparent 68%,#020718a1)}
+ [data-light=prism] #vista{width:min(135vw,177.71dvh);height:100%;left:28%;aspect-ratio:auto;min-width:100vw}
+ [data-light=prism] #gate #signature{font-size:clamp(32px,3.8vw,82px);bottom:6%}
+ [data-light=prism] #gate #scenery{background:#11182a!important}
+}
+@media(min-width:801px) and (max-width:1024px){
+ [data-light=prism] #gate #scenery:after{background:linear-gradient(90deg,transparent 29%,var(--haze) 55%,var(--end)),linear-gradient(transparent 68%,#020718a1)}
+ [data-light=prism] #vista{left:24%;width:111vw}
+}
+@media(max-width:800px){
+ #gate #changeScene{height:35px;width:35px;color:white;background:#0e203f46;border-color:#ffffff45}
+ #gate .galleryControls button#changeScene:hover{background:#11203d80}
+ #gate #changeScene svg{width:17px}
+ [data-light=prism] #gate #scenery:after{background:linear-gradient(#0e172b66,transparent 24%,transparent 46%,var(--paper) 76%,var(--paper))}
+ [data-light=prism] #vista{top:calc(var(--artH) * .455);width:max(103vw,calc(var(--artH)*1.54));height:var(--artH);left:min(48%,var(--artH)*.46)}
+}
+@media(max-width:370px){#gate .wordmark{gap:5px;letter-spacing:.05em}#gate .galleryControls{gap:4px}}
+
+/* Frosted light, with a single readable foreground plane. */
+[data-light=prism] #gate{--veil:linear-gradient(132deg,#f9fbffed,#f5f7fcd9);--rim:#ffffffb8;--paper:#ededf8}
+[data-light=prism][data-theme=dark] #gate{--veil:linear-gradient(135deg,#1d253ee8,#191f32dd);--rim:#fff3;--paper:#1b2234}
+[data-light=prism] #gate #scenery:after{background:linear-gradient(180deg,#0f183b38,transparent 26%,transparent 68%,#080f2a35)}
+[data-light=prism][data-theme=dark] #gate #scenery:after{background-color:#0c11294d}
+[data-light=prism] #gate :is(#access,#journey),[data-light=prism] #gate:has(#register[aria-pressed=true]) #access{
+ background:var(--veil);border:1px solid var(--rim);border-radius:34px;box-shadow:0 22px 90px -40px #13203e63;
+ backdrop-filter:blur(40px) saturate(.93);-webkit-backdrop-filter:blur(40px) saturate(.93)
+}
+[data-light=prism] #gate :is(#changeScene,#playArt,.themes){background:#20223c35;border-color:#ffffff4a;color:white;backdrop-filter:blur(15px)}
+[data-light=prism] #gate .themes button{color:white}
+[data-light=prism] #gate .themes button[aria-pressed=true]{color:#192238;background:#fffe}
+[data-light=prism] #gate #scenery{background:#627392!important}
+@media(min-width:801px){
+ [data-light=prism] #vista{width:max(103vw,min(127vw,177.69dvh));left:29%;height:max(100%,45vw)}
+ [data-light=prism] #gate #signature{font-size:clamp(34px,4.05vw,77px)}
+}
+@media(min-width:801px) and (max-width:1100px){[data-light=prism] #vista{left:25%;width:113vw}}
+@media(max-width:800px){
+ [data-light=prism] #gate{--landing:clamp(164px,calc(100svh - 515px),37svh);--artH:calc(var(--landing)*1.1);padding:var(--landing) 13px max(16px,env(safe-area-inset-bottom));background:linear-gradient(125deg,#4b6486,#a98aab 56%,#687fab)}
+ [data-light=prism] #gate #scenery{height:calc(var(--artH) * 1.32);mask-image:linear-gradient(black 64%,transparent 98%)}
+ [data-light=prism] #vista{width:max(114vw,calc(var(--artH)*1.74));height:var(--artH);top:calc(var(--artH)*.51);left:min(48%,var(--artH)*.52)}
+ [data-light=prism] #gate :is(#access,#journey),[data-light=prism] #gate:has(#register[aria-pressed=true]) #access{padding:21px 22px 12px;border-radius:29px}
+ [data-light=prism] #gate #journey{padding:12px 22px 22px}
+}
+@media(max-width:800px) and (max-height:695px){
+ [data-light=prism] #gate{--landing:max(105px,calc(100svh - 465px));padding-inline:9px}
+ [data-light=prism] #gate :is(#access,#journey),[data-light=prism] #gate:has(#register[aria-pressed=true]) #access{padding:12px 16px 8px;border-radius:23px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ #gate :is(#access,#journey){background:var(--paper)!important}
+}
+
+#gate .sampleFaces .pickFace{padding:0;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:none}
+#gate .sampleFaces .pickFace:nth-child(even){width:68px;height:68px;z-index:1}
+#gate .sampleFaces .pickFace:nth-child(3){width:94px;height:94px;z-index:2}
+.pickFace>img{width:100%;height:100%;border-radius:50%;box-shadow:0 8px 20px -12px #09182e88;border:2px solid #fff}
+.pickFace:hover{transform:translateY(-4px)}
+@media(max-width:380px){
+ #gate .sampleFaces .pickFace{width:44px;height:44px}
+ #gate .sampleFaces .pickFace:nth-child(even){width:53px;height:53px}
+}
+@media(min-width:801px){
+ [data-light=prism] #vista{width:max(101vw,min(115vw,164dvh));height:max(100%,44vw);left:29%}
+ [data-light=prism] #gate{--veil:linear-gradient(134deg,#f9fbffed,#f5f7fccc)}
+ [data-light=prism][data-theme=dark] #gate{--veil:linear-gradient(134deg,#192139ee,#151c31e6)}
+}
+@media(min-width:801px) and (max-width:1100px){
+ [data-light=prism] #vista{left:27%;width:101vw}
+}
+@media(max-width:800px){
+ [data-light=prism] #gate #scenery,[data-light=prism] #gate:has(#register[aria-pressed=true]) #scenery{
+  height:var(--artH);mask-image:linear-gradient(black 66%,transparent 99%);margin:0
+ }
+ [data-light=prism] #vista{top:50%;left:min(47%,var(--artH)*.52);width:max(133vw,calc(var(--artH)*1.74));height:100%;min-width:100%}
+ [data-light=prism] #gate{background:linear-gradient(143deg,#557793,#9983a7 52%,#567a9f)}
+ [data-theme=dark][data-light=prism] #gate{background:linear-gradient(143deg,#374c66,#524a68 52%,#344866)}
+}
+@media(max-width:800px) and (max-height:695px){
+ [data-light=prism] #gate{--landing:max(132px,calc(100svh - 448px))}
+ [data-light=prism] #vista{left:30%;width:100%;height:140%;top:58%}
 }

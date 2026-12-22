@@ -273,6 +273,73 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("invite", visible[0])
         self.assertEqual(visible[0]["last"], last)
 
+    async def test_profile_validation(self):
+        alice = await self.account("Alice")
+        base = {"displayName": "Rene\u0301e", "portrait": "art:0", "avatar": 8}
+        pic = bytearray(base64.b64decode(Path(__file__).with_name("portrait.jpeg.b64").read_text()))
+        pic[pic.index(b'\xff\xc0') + 6] = 129
+        prefix = "data:image/jpeg;base64,"
+        invalid = [
+            {"displayName": "茶" * 25}, {"displayName": "\u200d"}, {"displayName": "a\u202eb"},
+            {"displayName": "x\n"}, {"displayName": None}, {"avatar": True}, {"avatar": -1},
+            {"portrait": "art:6"}, {"portrait": "https://example.test/1.jpg"},
+            {"portrait": prefix + base64.b64encode(pic).decode()},
+            {"portrait": prefix + base64.b64encode(PNG).decode()},
+            {"portrait": prefix + base64.b64encode(bytes(32769)).decode()},
+        ]
+        async with self.browser().post("/api/profile", json=base) as res:
+            self.assertEqual(res.status, 401)
+        for wrong in invalid:
+            async with alice.post("/api/profile", json={**base, **wrong}) as res:
+                self.assertEqual(res.status, 400)
+        async with alice.post("/api/profile", json={**base, "portrait": "a"*50000}) as res:
+            self.assertEqual(res.status, 413)
+        original = (await self.api(alice, "/api/me"))["user"]
+        self.assertEqual((original["displayName"], original["portrait"], original["avatar"]), ("", "", None))
+        preset = (await self.api(alice, "/api/profile", base))["user"]
+        self.assertEqual(preset, {**original, **base, "displayName": "Renée"})
+        signed_in = await self.account("Alice", action="login")
+        self.assertEqual((await self.api(signed_in, "/api/me"))["user"], preset)
+
+    async def test_profile_photo_visibility_and_replacement(self):
+        alice, bob, _ = await self.group()
+        peer = await self.socket(bob)
+        guest = await self.account("Guest")
+        photo = base64.b64decode(Path(__file__).with_name("portrait.jpeg.b64").read_text())
+        marked = photo[:2] + b"\xff\xe1\x00\x06DEMO" + photo[2:]
+        profile = {"displayName": "  " + "🍵"*24 + "  ", "avatar": 2,
+                   "portrait": "data:image/jpeg;base64," + base64.b64encode(marked).decode()}
+        state = await self.api(alice, "/api/profile", profile)
+        self.assertNotIn("base64", str(state))
+        url = state["user"]["portrait"]
+        self.assertRegex(url, r'^/api/portraits/\d+/[0-9a-f]{32}\.jpg$')
+        self.assertEqual(state["user"]["displayName"], "🍵"*24)
+        self.assertEqual(await asyncio.wait_for(peer.receive_json(), 2), {"type": "rooms"})
+        shared = await self.api(bob, "/api/me")
+        self.assertEqual(shared["rooms"][0]["members"][0], state["user"])
+        for member in (alice, bob):
+            async with member.get(url) as res:
+                self.assertEqual(res.status, 200)
+                self.assertEqual(res.content_type, "image/jpeg")
+                self.assertIn("no-store", res.headers["Cache-Control"])
+                self.assertNotIn(b"DEMO", await res.read())
+        self.assertEqual((await self.browser().get(url)).status, 401)
+        self.assertEqual((await guest.get(url)).status, 404)
+        keep = {"displayName": "夏", "avatar": 1, "portrait": url}
+        async with bob.post("/api/profile", json=keep) as res:
+            self.assertEqual(res.status, 409)
+        self.assertEqual((await self.api(bob, "/api/me"))["user"], shared["user"])
+        renamed = (await self.api(alice, "/api/profile", keep))["user"]
+        self.assertEqual(renamed, {**state["user"], **keep})
+        await self.api(bob, self.room+"/leave", {})
+        self.assertEqual((await bob.get(url)).status, 404)
+        cleared = {"displayName": "", "portrait": "", "avatar": 0}
+        await self.api(alice, "/api/profile", cleared)
+        self.assertEqual((await alice.get(url)).status, 404)
+        async with alice.post("/api/profile", json=keep) as res:
+            self.assertEqual(res.status, 409)
+        self.assertEqual((await self.api(alice, "/api/me"))["user"], {**renamed, **cleared})
+
     async def test_avatar_is_per_account_and_shared_only_with_room_peers(self):
         alice, bob, _ = await self.group()
         guest = self.browser()

@@ -5,6 +5,9 @@ const $=q=>document.querySelector(q), el=(tag,txt='',cls='')=>{
   const b=el('button',txt,cls);b.type='button';b.onclick=fn;if(id)b.id=id;return b
 }, row=(...nodes)=>{const n=el('div','','row');n.append(...nodes);return n};
 const paths={
+ popout:'M20 9V6q0-2-2-2H5Q3 4 3 6v11q0 2 2 2h3M12 12h9v8h-9z',
+ bubbles:'M3 4h13v8H9l-4 3v-3H3zM19 9h2v9h-2v3l-4-3H9',
+ lines:'M4 6h1m4 0h11M4 12h1m4 0h7M4 18h1m4 0h10',
  copy:'M9 9h11v12H9zM15 6V3H4v12h2',compose:'M14 4H6Q3 4 3 7v11q0 3 3 3h11q3 0 3-3v-6M18 3a2 2 0 0 1 3 3l-9 9-4 1 1-4z',
  side:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16',
  dots:'M5 12h.01M12 12h.01M19 12h.01',
@@ -76,14 +79,15 @@ async function api(path,body){
  return data
 }
 function reset(){
+ FloatLink.reset();Guide.reset();
  Vault.clear();visibleMedia.disconnect();
  cloudSession?.stop();cloudSession=null;cloudReady=false;clearInbox();
  $('#remember').checked=false;$('#confirmPwd').value='';$('#user').value='';$('#toast').hidden=true;
  $('#title').textContent=$('#name').textContent=$('#meta').textContent=search.value='';
- $('#stack').replaceChildren();$('#avatar').textContent='';$('#replying').replaceChildren();
+ delete $('#stack').dataset.signature;$('#stack').replaceChildren();$('#avatar').textContent='';$('#replying').replaceChildren();
  filterUnread=false;$('#unreadOnly').title='只看未读';$('#unreadOnly').setAttribute('aria-label','只看未读');$('#unreadOnly').setAttribute('aria-pressed','false');setFocusView(false);auth(false);$('#registrationCode').value='';
  me=active=null;epoch++;ws?.close();ws=null;dlg.close();rooms=[];messages=[];states.clear();unread.clear();previews.clear();
- list.replaceChildren();pending.remove();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
+ list.replaceChildren();draft.placeholder='写下你的消息…';pending.remove();$('nav').replaceChildren();draft.value='';$('#attachment').replaceChildren();$('#file').value='';$('#filter').value='';
  $('#gate').hidden=$('#access').hidden=false;$('main').hidden=true;$('#room').hidden=true;$('#welcome').hidden=false;$('#pwd').value=''
 }
 // Authentication state stays in HttpOnly cookies. Tabs only signal that it changed.
@@ -117,8 +121,9 @@ function auth(flag){
  const form=$('#access'),switching=!form.hidden&&!$('#gate').hidden&&flag!==register;
  const nodes=[$('#access h1'),$('#intro'),$('.switch'),...form.querySelectorAll(':scope>label:not(:has(input)),:scope>.entry'),$('.authOptions'),$('#enter')];
  const previous=switching&&LinkMotion.enabled()?nodes.map(n=>n.getBoundingClientRect().top):null;
+ $('#modeHint').textContent=flag?'已有账号？':'还没有账号？';
  $('#access h1').textContent=flag?'创建账号':'欢迎回来';
- $('#intro').textContent=joining?'你收到了一份群聊邀请，'+(flag?'注册':'登录')+'后即可加入':flag?'设置用户名和密码，加入 MakeRealm Link':'登录 MakeRealm Link，继续你的对话';
+ $('#intro').classList.toggle('invited',!!joining);$('#intro').textContent=joining?'你收到了一份群聊邀请，'+(flag?'注册':'登录')+'后即可加入':flag?'设置用户名和密码，加入 MakeRealm Link':'登录 MakeRealm Link，继续你的对话';
  if(register!==flag)$('#pwd').value='';
  reveal(false);$('#confirmPwd').value='';$('#registrationCode').value='';
  $('#repeat').hidden=!flag;$('#confirmPwd').required=flag;$('#confirmPwd').disabled=!flag;
@@ -151,7 +156,7 @@ $('#access').onsubmit=async e=>{
  inputs.forEach(b=>b.disabled=true);authFeedback();
  try{
   const data=await api(register?'register':'login',form);await Identity.login(data,form);
-  if(me&&register&&!joining)toast('注册成功。可在设置的「账号与安全」中生成恢复码。')
+  if(me&&register&&!joining&&$('#journey').hidden)toast('注册成功。可在设置的「账号与安全」中生成恢复码。')
  }catch(err){motion($('#access'),'shake');authFeedback(err.message)}
  finally{inputs.forEach(b=>b.disabled=false)}
 };
@@ -216,8 +221,10 @@ async function accountSecurity(){
 let accountSequence=0;
 function start(data){
  me=data.user;$('#pwd').value='';$('#confirmPwd').value='';$('#registrationCode').value='';$('#remember').checked=false;$('#gate').hidden=true;$('main').hidden=false;
- $('#name').textContent=me.username;avatar(me,$('#avatar'));update(data);connect();
- paintTheme();if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches){
+ update(data);connect();
+ paintTheme();
+ if(!joining&&!new URL(location.href).searchParams.has('identity')&&!rooms.length&&Guide.first())return;
+ if(!joining)Guide.arrive();if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches){
   let prior;
   try{prior=Number(localStorage.getItem(inboxKey('last')))}catch{}
   openRoom(rooms.find(r=>r.id===prior)||orderedRooms()[0])
@@ -226,10 +233,11 @@ function start(data){
 function update(data){
  if(!me)return;if(me.id!==data.user.id){location.reload();return}
  rooms=data.rooms;initInbox();
- me=data.user;avatar(me,$('#avatar'));
+ me=data.user;$('#name').textContent=Profile.name(me);avatar(me,$('#avatar'));
  if(!rooms.length)setFocusView(false);
  if(active){active=rooms.find(r=>r.id===active.id);if(!active){dlg.close();back()}else{
   meta();
+  list.querySelectorAll('[data-author]').forEach(n=>{const u=active.members.find(m=>m.id===Number(n.dataset.author));if(u)n.textContent=n.dataset.prefix+Profile.name(u)});
   list.querySelectorAll('[data-person]').forEach(n=>{const u=active.members.find(m=>m.id===Number(n.dataset.person));if(u)avatar(u,n)})
  }}
  for(const id of states.keys())if(!rooms.some(r=>r.id===id)){states.delete(id);previews.delete(id);unread.delete(id)}
@@ -321,7 +329,9 @@ function catchUp(id,lastId){
    p.delay=0;saveCursor(p);
    const last=rows.at(-1);
    if((previews.get(id)?.id||0)<last.id)previews.set(id,last);
-   nav();if(active?.id===id)scheduleRead()
+   nav();if(active?.id===id)scheduleRead();
+   const incoming=rows.findLast(m=>p.pending.has(m.id)&&m.user.id!==me.id&&(!old||m.id>old.through));
+   if(incoming)FloatLink.notify(id,incoming)
   }
  }
 }
@@ -396,31 +406,19 @@ function connect(){
  }
 }
 // A family of ink marks, drawn at icon size. No remote avatar service.
-const roomMarks=[
- 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M3.8 8.3h16.4M3 12h18M3.8 15.7h16.4',
- 'M12 2.5 21.5 12 12 21.5 2.5 12zM7 7.5 16.5 17M7.5 17 17 7.5',
- 'M3 10v4M6.6 7v10M10.2 3v18M13.8 9v6M17.4 5v14M21 10v4',
- 'M3 12h18M12 3v18M5.64 5.64l12.72 12.72M5.64 18.36 18.36 5.64M8.55 3.68l6.9 16.64M3.68 8.55l16.64 6.9M15.45 3.68l-6.9 16.64M3.68 15.45l16.64-6.9',
- 'M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v10',
- 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
- 'M3 16Q7 8 12 16t9 0M3 12Q7 4 12 12t9 0M3 8Q7 0 12 8t9 0',
- 'M3 13 13 3M3 18 18 3M5.5 20.5l15-15M11 21l10-10M16 21l5-5M3 8l5-5',
- 'M13 3 3 20h18L11 3M7 20l7-12M11 20l5-9M15 20l3-5'
-];
-const faceTones=['云灰','雾紫','杏仁','松叶','石青','藕粉','浅沙','海盐','墨黑'];
 function avatar(user,n=el('span','','avatar')){
  const room=!!user.name;
  n.classList.toggle('realm',room);
  n.title=user.name||user.username;n.setAttribute('aria-label',n.title);
  if(room){
   n.dataset.palette=String((user.id-1)%6);
-  n.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="'+roomMarks[(user.id-1)%roomMarks.length]+'"/></svg>';
+  const art=el('img');art.alt='';art.src=Profile.art((user.id-1)%6);n.replaceChildren(art)
  }else{
-  n.dataset.person=user.id;n.dataset.tone=user.avatar??((user.id-1)%faceTones.length);
-  n.textContent=[...user.username][0]?.toUpperCase()||'·'
+  n.dataset.person=user.id;Profile.picture(user,n)
  }
  return n
 }
+function display(u){return Profile.name(person(u))}
 function person(u){return active?.members.find(x=>x.id===u.id)||u}
 function latest(r){
  const m=previews.get(r.id);
@@ -446,7 +444,7 @@ function nav(){
   b.dataset.rid=String(r.id);if(active?.id===r.id)b.setAttribute('aria-current','true');
   const m=latest(r),top=row(el('strong',r.name)),s=states.get(r.id),draftText=active?.id!==r.id&&(s?.text||s?.file?.name);
   if(m)top.append(el('time',clock(m.time)));
-  let preview=m&&r.keyId?'加密消息':m?(m.ai?'AI · ':'')+(m.user.id===me.id?'我':m.user.username)+'：'+(m.text||mediaName(m.file)):'还没有消息';
+  let preview=m&&r.keyId?'加密消息':m?(m.ai?'AI · ':'')+(m.user.id===me.id?'我':Profile.name(r.members.find(u=>u.id===m.user.id)||m.user))+'：'+(m.text||mediaName(m.file)):'还没有消息';
   const sub=row(el('small',draftText?'草稿 · '+draftText:preview));
   if(draftText)sub.firstChild.classList.add('draftHint');
   if(unread.get(r.id))sub.append(el('span',Math.min(unread.get(r.id),99)+(unread.get(r.id)>99?'+':''),'badge'));
@@ -476,25 +474,12 @@ function setFocusView(yes){
 $('#sidebar').onclick=()=>setFocusView(!$('main').classList.contains('focusView'));
 $('#roomName').onclick=()=>$('#members').click();
 $('#options').onclick=()=>{
- const actions=[button('群成员与邀请',()=>$('#members').click()),button('群聊文件',library),button('更换头像',pickAvatar),button('外观与设置',()=>$('#prefs').click())];
- if(!matchMedia('(max-width:680px)').matches)actions.unshift(button($('main').classList.contains('focusView')?'展开侧栏':'专注模式',()=>{dlg.close();$('#sidebar').click()}));
+ const actions=[button(layoutName(),()=>{dlg.close();toggleLayout()}),button('悬浮窗设置',()=>FloatLink.settings()),button('群成员与邀请',()=>$('#members').click()),button('群聊文件',library),button('编辑个人资料',pickAvatar),button('外观与设置',()=>$('#prefs').click())];
+ if(!document.documentElement.dataset.float)actions.splice(1,0,button('进入悬浮窗',()=>{dlg.close();FloatLink.toggle()},'floatFromMenu'));
+ if(document.documentElement.dataset.float!=='open'&&!matchMedia('(max-width:680px)').matches)actions.unshift(button($('main').classList.contains('focusView')?'展开侧栏':'专注模式',()=>{dlg.close();$('#sidebar').click()}));
  modal(active.name,...actions)
 };
-function pickAvatar(){
- const grid=el('div','','crewGrid');
- const current=me.avatar??((me.id-1)%9);
- for(let i=0;i<faceTones.length;i++){
-  const b=button('',null,'','');
-  b.title=faceTones[i];
-  b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(current===i));
-  b.append(avatar({id:me.id,avatar:i,username:me.username}));
-  b.onclick=guarded(b,async()=>{
-    if(grid.inert)return;grid.inert=true;
-    try{const next=await api('avatar',{avatar:i});update(next);if(grid.isConnected){dlg.close();toast('头像已更新')}}finally{grid.inert=false}
-  });grid.append(b)
- }
- modal('更换头像',grid,el('p','选择一种底色，用在你所有群聊的头像上。'))
-}
+function pickAvatar(){Profile.edit()}
 $('#portrait').onclick=pickAvatar;
 
 $('#filter').oninput=nav;
@@ -550,7 +535,8 @@ async function roomLock(r){
  catch(e){if(active?.id===r.id){$('#locked').hidden=false;toast(e)}}
 }
 $('#prefs').onclick=()=>{
- const controls=[themes(),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning+' · 界面 2.6'),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ const controls=[themes(),button('头像与显示名',pickAvatar,'profileSettings'),button('悬浮窗与消息提醒',()=>FloatLink.settings(),'floatSettings'),button('连接 AI',()=>Assist.setup(()=>$('#prefs').click()),'assistSetup'),button('重看新手引导',()=>Guide.show(),'guideReplay'),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning+' · 界面 2.7'),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ controls.splice(1,0,button(document.documentElement.dataset.light==='lake'?'切换为棱镜背景':'切换为湖景背景',()=>{$('#changeScene').click();$('#prefs').click()},'surfaceMode'));
  const reduce=button('减少动态效果',()=>{
   LinkMotion.toggle();reduce.setAttribute('aria-pressed',String(LinkMotion.reduced))
  },'reduceMotion');
@@ -564,7 +550,7 @@ $('#prefs').onclick=()=>{
   const result=await api('logout',{});signedOut();
   if(window.MRL_SIWC&&result?.signOutSite)window.top.location.replace('/signout-with-chatgpt?return_to=%2F')
  },'logout','danger'));
- modal(me.username,...controls)
+ modal(Profile.name(me),...controls)
 };
 function confirmAction(title,detail,fn){
  modal(title,el('p',detail),row(button('取消',()=>dlg.close()),action('确认',fn,'confirm','danger')))
@@ -591,8 +577,8 @@ $('#members').onclick=async()=>{
   button('重置邀请码',()=>confirmAction('重置邀请码','旧邀请码和链接将立即失效。',()=>change('rotate'))))
  }
  for(const u of r.members){
-  const a=row(avatar(u),el('strong',u.username,'grow'));
-  if(u.id===r.owner)a.append(el('small','群主'));else if(owner)a.append(button('移除',()=>confirmAction('移除成员',u.username,()=>change('remove',u.id)),'','danger'));
+  const a=row(avatar(u),el('strong',Profile.name(u)+(u.displayName?' · @'+u.username:''),'grow'));
+  if(u.id===r.owner)a.append(el('small','群主'));else if(owner)a.append(button('移除',()=>confirmAction('移除成员',Profile.name(u)+' · @'+u.username,()=>change('remove',u.id)),'','danger'));
   items.push(a)
  }
  if(!owner||r.members.length>1)items.push(button('退出群聊',()=>confirmAction('退出群聊',owner?'群主将转交给最早加入的其他成员。':'再次加入需要邀请码。',()=>change('leave')),'','danger'));
@@ -608,7 +594,7 @@ $('#back').onclick=()=>{
 function meta(){
  $('#roomName').setAttribute('aria-label',active.name+'，群成员与邀请');$('#title').textContent=active.name;$('#roomName').classList.toggle('encrypted',!!active.keyId);
  $('#meta').textContent=active.members.length+' 位成员'+(active.keyId?' · 端到端加密':cloud?' · 普通群':'')+((cloud?cloudReady:ws?.readyState===1)?'':' · 正在连接…');
- const stack=$('#stack'),signature=active.members.slice(0,3).map(m=>m.id+'.'+m.avatar).join('/');
+ const stack=$('#stack'),signature=JSON.stringify(active.members.slice(0,3).map(m=>[m.id,m.avatar,m.displayName,m.portrait]));
  if(stack.dataset.signature!==signature){stack.dataset.signature=signature;stack.replaceChildren(...active.members.slice(0,3).map(m=>avatar(m)))}
 }
 const riskyName=name=>/\.(exe|scr|bat|cmd|ps1|msi|dll|cpl|vbs|vbe|sh|jse?|com|pif|reg|jar|iso|appx|dmg|hta|lnk|url|docm|xlsm|pptm|apk|wsf)[.\s]*$/i.test(name)||/[\u202a-\u202e\u2066-\u2069]/.test(name);
@@ -719,10 +705,10 @@ $('#emoji').onclick=()=>{
 const isMac=/mac/i.test(navigator.platform);
 $('kbd').textContent=isMac?'⌘ K':'Ctrl K';
 document.addEventListener('keydown',e=>{
- if(!me||dlg.open)return;
+ if(!me||dlg.open||!$('#gate').hidden||['mini','alert'].includes(document.documentElement.dataset.float))return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
   e.preventDefault();setFocusView(false);
-  if(matchMedia('(max-width:680px)').matches&&active)back();
+  if((matchMedia('(max-width:680px)').matches||document.documentElement.dataset.float==='open')&&active)back();
   $('#filter').focus();$('#filter').select()
  }
 });
@@ -738,7 +724,7 @@ function openRoom(r){
  try{localStorage.setItem(inboxKey('last'),String(r.id))}catch{}
  $('#room').hidden=false;$('#welcome').hidden=true;$('#lookup').hidden=true;search.value='';
  $('#latest').hidden=true;$('#older').hidden=true;list.replaceChildren(el('p','加载中…'));
- roomLock(r);meta();nav();editor();motion($('#roomName'),'arrive');
+ draft.placeholder=timeline.clientWidth<510?'发消息…':'发消息到「'+r.name+'」';roomLock(r);meta();nav();editor();motion($('#roomName'),'arrive');
  const revision=epoch;
  historyPage().then(()=>{
   if(epoch!==revision)return;
@@ -764,7 +750,7 @@ function scheduleRead(){
  if(readFrame)return;
  readFrame=requestAnimationFrame(()=>{
   readFrame=0;
-  if(!active||opening===epoch||$('#room').hidden||document.hidden||dlg.open||!$('#lookup').hidden)return;
+  if(!active||opening===epoch||$('#room').hidden||!$('#gate').hidden||document.hidden||dlg.open||!$('#lookup').hidden)return;
   const p=inbox.get(active.id),box=timeline.getBoundingClientRect();
   if(!p||!box.height||!box.width)return;
   const count=p.pending.size;
@@ -791,6 +777,7 @@ function bottom(){pinnedToEnd=true;timeline.scrollTop=timeline.scrollHeight;$('#
 function near(){return timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<85}
 timeline.onscroll=()=>{pinnedToEnd=near();scheduleRead()};
 new ResizeObserver(()=>{
+ if(active&&timeline.clientWidth)draft.placeholder=timeline.clientWidth<510?'发消息…':'发消息到「'+active.name+'」';
  if(active&&pinnedToEnd&&$('#lookup').hidden)bottom();else scheduleRead()
 }).observe(timeline);
 function jumpUnread(){
@@ -827,7 +814,7 @@ async function historyPage(dir=''){
  scheduleRead()
 }
 $('#older').onclick=guarded($('#older'),()=>historyPage('before'));
-const summary=m=>m.user.username+' · '+(m.text||m.file?.name||'').slice(0,80);
+const summary=m=>display(m.user)+' · '+(m.text||m.file?.name||'').slice(0,80);
 async function receive(m,delta=false){
  const r=rooms.find(x=>x.id===m.roomId),id=me?.id;
  if(r?.keyId){m=await Vault.open(id,r,m);if(me?.id!==id)return}
@@ -846,7 +833,7 @@ async function receive(m,delta=false){
 function render(){
  $('#older').hidden=!more;list.replaceChildren();
  const term=search.value.toLowerCase();
- const shown=messages.filter(m=>!term||[m.text,m.user.username,m.file?.name].join(' ').toLowerCase().includes(term));
+ const shown=messages.filter(m=>!term||[m.text,m.user.username,display(m.user),m.file?.name].join(' ').toLowerCase().includes(term));
  $('#hits').textContent=term?shown.length+' 条':'';
  if(!shown.length){if(term)list.append(el('p','没有匹配的消息'));else renderEmpty()}
  shown.forEach((m,i)=>appendMessage(m,shown[i-1]))
@@ -863,7 +850,12 @@ function appendMessage(m,prev){
  if(prev&&prev.user.id===m.user.id&&prev.ai===m.ai&&m.time-prev.time<120000&&new Date(prev.time).toLocaleDateString()===day){
   item.classList.add('continued');bubble.title=time;
  }
- if(!mine&&!m.ai)info.append(el('b',m.user.username));if(m.ai)info.append(el('em','AI · '+(mine?'我':m.user.username)));info.append(el('time',time));body.append(info,bubble);
+ {
+  const by=el(m.ai?'em':'b',(m.ai?'AI · ':'')+(mine?'我':display(m.user)));
+  if(!mine){by.dataset.author=m.user.id;by.dataset.prefix=m.ai?'AI · ':'';by.title='@'+m.user.username}
+  if(mine&&!m.ai){by.textContent=Profile.name(me);by.dataset.author=m.user.id;by.dataset.prefix='';by.className='selfBy'}
+  info.append(by)
+ }info.append(el('time',time));body.append(info,bubble);
  if(m.replyId){
   const ref=messages.find(x=>x.id===m.replyId);
   const quote=button(ref?summary(ref):'回复早前消息',()=>{
@@ -887,7 +879,7 @@ function appendMessage(m,prev){
  reply.title='回复';icon(reply,'reply');
  const clip=button('',()=>copy(m.text),'','copyText');clip.title='复制文字';icon(clip,'copy');clip.hidden=!m.text;
  const tools=row(reply,clip);tools.classList.add('tools');
- const face=avatar(person(m.user));if(m.ai){face.className='avatar bot';face.title='AI · '+m.user.username;face.removeAttribute('data-person');face.replaceChildren($('#logo').content.cloneNode(true));face.setAttribute('aria-label',face.title)}
+ const face=avatar(person(m.user));if(m.ai){face.className='avatar bot';face.title='AI · '+display(m.user);face.removeAttribute('data-person');face.replaceChildren($('#logo').content.cloneNode(true));face.setAttribute('aria-label',face.title)}
  item.append(face,body,tools);list.append(item)
 }
 // Touch keeps actions nearby without a permanent column of reply buttons.
@@ -1016,27 +1008,7 @@ $('#composer').onsubmit=async e=>{
   s.busy=false;if(active?.id===room){editor();draft.focus()}
  }
 };
-$('#ai').onclick=()=>{
- const key=epoch,desktopAI=desktop()?.ask;
- const prompt=el('textarea');prompt.id='prompt';prompt.maxLength=8000;prompt.placeholder=desktopAI?'输入给 Codex 的问题…':'粘贴你的 AI 助理提供的回复…';
- const controls=[...(active.keyId?[el('p','加密群内容经你确认提交给 Codex 后，将离开本群的加密范围。')]:[]),el('p',desktopAI?'只把下方内容交给本机 Codex。生成后可编辑，仍需你点击发送。':'网页端可粘贴 AI 回复。桌面端还可调用本机 Codex 起草。'),prompt];
- if(desktopAI){
-  controls.push(button('填入最近 10 条文字供检查',()=>{prompt.value=(prompt.value+'\n'+messages.slice(-10).map(m=>m.user.username+'：'+m.text).join('\n')).slice(0,8000)}));
-  const generate=action('生成草稿',async()=>{
-   if(!prompt.value.trim())return prompt.focus();
-   generate.textContent='正在起草…';prompt.disabled=true;
-   try{
-    const answer=await desktop().ask(prompt.value);
-    if(!answer||!prompt.isConnected||key!==epoch)return;
-    prompt.value=answer;generate.hidden=true;prompt.focus()
-   }finally{generate.textContent='生成草稿';prompt.disabled=false}
-  },'generate');controls.push(generate)
- }
- controls.push(button('作为 AI 发言填入输入框',()=>{
-  if(!prompt.value.trim()||prompt.disabled||key!==epoch)return;
-  const s=state();s.text=[s.text,prompt.value].filter(Boolean).join('\n');s.ai=true;s.nonce=null;dlg.close();editor();draft.focus()
- },'accept',desktopAI?'secondary':'primary'));modal('AI 协作',...controls);prompt.focus()
-};
+$('#ai').onclick=()=>Assist.open();
 const registration=field('团队注册码（如需要）','registrationCode','由服务管理员提供，非群邀请码');
 registration.lastChild.type='password';registration.lastChild.autocomplete='off';
 registration.hidden=true;$('#hint').before(registration);
@@ -1077,23 +1049,27 @@ function reveal(on){
  b.title=on?'隐藏密码':'显示密码';b.setAttribute('aria-pressed',String(on));icon(b,on?'blind':'eye')
 }
 $('#togglePwd').onclick=()=>reveal($('#pwd').type==='password');
-// Two rings drawn as a family of continuous contours. Keep them out of the conversation.
-const engraving=$('#scenery svg');
-for(const side of [-1,1]){
- const group=document.createElementNS(engraving.namespaceURI,'g');
- group.setAttribute('transform','translate(320 275) rotate(-31) translate('+side*118+' 0)');
- for(let i=0;i<46;i++){
-  const t=i/45,a=(t-.5)*side,curve=document.createElementNS(engraving.namespaceURI,'ellipse');
-  curve.setAttribute('rx',String(145+29*Math.cos(t*Math.PI)));
-  curve.setAttribute('ry',String(145-38*Math.cos(t*Math.PI)));
-  curve.setAttribute('transform','translate('+a*48+' '+a*76+') rotate('+(a*96+24)+')');
-  group.append(curve)
- }
- engraving.append(group)
+function layoutName(){return $('main').classList.contains('chronicle')?'切换为双列气泡':'切换为时间线'}
+function paintLayout(chronicle){
+ $('main').classList.toggle('chronicle',chronicle);
+ const b=$('#layoutMode');b.title=layoutName();icon(b,chronicle?'bubbles':'lines')
 }
-LinkMotion.rings(engraving);
+function toggleLayout(){
+ const atEnd=near(),top=timeline.getBoundingClientRect().top;
+ const anchor=[...list.children].find(n=>n.getBoundingClientRect().bottom>=top);
+ const pos=anchor?.getBoundingClientRect().top;
+ const chronicle=!$('main').classList.contains('chronicle');
+ paintLayout(chronicle);
+ if(atEnd)bottom();else if(anchor)timeline.scrollTop+=anchor.getBoundingClientRect().top-pos;
+ LinkMotion.history(list);scheduleRead();
+ try{localStorage.setItem('mrl-reading',chronicle?'timeline':'bubbles')}catch{}
+}
+try{paintLayout(localStorage.getItem('mrl-reading')!=='bubbles')}catch{}
+$('#layoutMode').onclick=toggleLayout;
+$('#floatQuick').onclick=$('#floatHome').onclick=()=>FloatLink.toggle();
+Guide.init();Thread.init();FloatLink.init();
 document.addEventListener('keydown',e=>{
- if(dlg.open||!me||!active)return;
+ if(dlg.open||!me||!active||!$('#gate').hidden)return;
  if((e.metaKey||e.ctrlKey)&&e.key==='f'){e.preventDefault();if($('#lookup').hidden)$('#find').click();else search.select()}
  if(e.key==='Escape'&&!$('#lookup').hidden)$('#find').click()
 });

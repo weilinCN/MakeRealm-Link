@@ -1,0 +1,142 @@
+/* Clear controls over imagery. The reading surface uses a more opaque material. */
+:root{
+ --glint:#ffffff69;
+ --thin:linear-gradient(161deg,#ffffffac 0%,#f3f6ff70 57%,#fbfcff9c);
+ --pane:linear-gradient(144deg,#ffffffbd,#f4f6ff99 49%,#f4f6ffbd);
+ --frost:blur(24px) saturate(128%);
+ --lens:inset 0 1px 1px #fffe,inset 1px 0 1px #ffffff80,inset 0 -1px 1px #76819c26,inset -1px 0 1px #fff8,0 2px 8px #1e28450b,0 0 0 .6px #4856751c;
+ --lift:inset 0 1px 1px #fff,inset 1px 0 2px #ffffffae,inset 0 -1px 1px #ffffff6b,inset -1px 0 2px #ffffff80,inset 0 -3px 12px #abb9df16,0 24px 58px -20px #101c4354,0 3px 10px #1b20390a;
+ --face-ink:#13233e;--control:#ffffffe0;--hairline:#46517024;--pressed:#2b4262;--highlight:#203d64
+}
+:root[data-theme=dark]{
+ --glint:#e1eaff20;
+ --thin:linear-gradient(132deg,#818da733,#7788ac0d 55%,#bacbf119);
+ --pane:linear-gradient(140deg,#23314be6,#151b30ca 57%,#141c2bdd);
+ --lens:inset 0 1px 1px #ffffff51,inset 1px 0 1px #ffffff19,inset 0 -1px 1px #ffffff16,0 4px 9px #03091b0a,0 0 0 .6px #0b112337;
+ --lift:inset 0 1px 1px #ffffff61,inset 1px 0 2px #ffffff35,inset 0 -1px 1px #fff2,inset -1px 0 1px #fff2,0 29px 75px -22px #05081685,0 8px 22px #1115281a;
+ --face-ink:#f4f8ff;--control:#eff5ff25;--hairline:#d5e0ff25;--pressed:#c7ddff;--highlight:#eef5ff
+}
+:is(#access,#journey,.actions,#members,#sidebar,#back,#new,.tools,#latest,.themes,#composer,nav button,#floatCapsule,#floatBar,.fl-positions,.fl-segments,.secondary,dialog){
+ --spec:radial-gradient(ellipse 216px 126px at var(--gx,16%) var(--gy,-36px),var(--glint),transparent 94%)
+}
+#gate #vista #refraction{image-rendering:auto}
+[data-light=prism] #gate{
+ --fg:var(--face-ink);--primary:#192945;--dim:#3c4961;--muted:#516079;--field:#f6f9ff77;--active:#f9fbffcf;
+ --link:#1c3965;--edge:#ffffff59
+}
+[data-light=prism][data-theme=dark] #gate{
+ --fg:#f4f7ff;--dim:#ced6e7;--muted:#b0bdd2;--link:#e0edff;--field:#0d14274d;--edge:#ffffff18;
+ --primary:#f2f6ff;--active:#233351cc
+}
+[data-light=prism] #gate #scenery:after{background:linear-gradient(#11182e2e,transparent 27%,transparent 63%,#020e2845)}
+[data-light=prism][data-theme=dark] #gate #scenery:after{background-color:#060c2038}
+[data-light=prism] #gate :is(#access,#journey),[data-light=prism] #gate:has(#register[aria-pressed=true]) #access{
+ background:var(--spec),var(--pane);border:1px solid var(--edge);
+ backdrop-filter:blur(38px) saturate(1.14);-webkit-backdrop-filter:blur(38px) saturate(1.14);box-shadow:var(--lift)
+}
+[data-light=prism] #gate .entry{
+ background:var(--field);border:1px solid var(--hairline);box-shadow:inset 0 1px 3px #0d25540c,0 1px #ffffff4d;
+ border-radius:15px;transition:box-shadow .22s,background .25s
+}
+[data-light=prism] #gate .entry:focus-within{
+ background:var(--active);box-shadow:0 0 0 3px color-mix(in srgb,var(--highlight) 14%,transparent);
+ border-color:var(--accent)
+}
+#gate #enter,#gate #guideNext,dialog button.primary:not(:disabled),#room #send:enabled{
+ background-image:linear-gradient(165deg,#ffffff14,#ffffff03 52%,#63759c0c);box-shadow:inset 0 1px 2px #ffffff45,0 3px 11px #00103316
+}
+#gate .identityLink{background:var(--thin);border:0;box-shadow:var(--lens);border-radius:15px}
+#gate .identityLink:hover{background:var(--control)}
+[data-light=prism] #gate #playArt,[data-light=prism] #gate #changeScene,[data-light=prism] #gate .themes{
+ background:linear-gradient(127deg,#162f5430,#10203e4a);
+ backdrop-filter:blur(20px) saturate(1.35);border:1px solid #fff2;
+ box-shadow:inset 0 1px 1px #fff7,inset 1px 0 2px #fff3,inset 0 -1px 1px #fff2,0 4px 10px #0d1a3a0a
+}
+#gate .wordmark{font-weight:550;gap:10px;letter-spacing:.12em}
+#gate .wordmark svg{width:35px}
+#gate #signature{letter-spacing:-.058em}
+#gate #signature b{font-weight:370}
+#gate .sampleFaces>.pickFace{box-shadow:none}
+@media(min-width:801px){
+ [data-light=prism] #vista{height:100%;width:100%;left:30%}
+ [data-light=prism] #gate #signature{font-size:clamp(38px,4.36vw,82px)}
+}
+@media(max-width:800px){
+ [data-light=prism] #gate{background:#5a7191}
+ [data-light=prism] #gate #scenery,[data-light=prism] #gate:has(#register[aria-pressed=true]) #scenery{
+   position:fixed;inset:0;mask-image:none;height:100%;width:100%
+ }
+ [data-light=prism] #vista{width:165vw;height:100%;top:50%;left:43%}
+ [data-light=prism] #gate #signature{display:flex;left:6%;top:calc(var(--landing) - 64px);font-size:32px}
+ [data-light=prism] #signature>span{display:block}
+ #gate .wordmark{font-size:14px;gap:5px}
+ #gate .wordmark svg{width:25px}
+}
+@media(max-width:800px) and (max-height:650px){
+ [data-light=prism] #gate #signature{top:calc(var(--landing) - 45px);font-size:27px}
+}
+main:before{
+ background:linear-gradient(153deg,#fafaff9e,#ebf1ff86 42%,#e0e7f89c);
+ backdrop-filter:blur(23px) saturate(115%)
+}
+[data-theme=dark] main:before{background:linear-gradient(144deg,#0e162db8,#0e1728b3)}
+main #room{
+ background:linear-gradient(135deg,#ffffffd9,#ffffffed 47%,#f7faffcf);
+ box-shadow:inset 0 1px 1px #fffc,inset 1px 0 2px #fffa,0 8px 32px #1e325110
+}
+[data-theme=dark] main #room{box-shadow:inset 0 1px 1px #ffffff29,inset 1px 0 1px #ffffff0e,0 8px 28px #0e173410}
+aside .field,#room #lookup{background:var(--chip);color:var(--dim);border:1px solid var(--hairline);box-shadow:inset 0 2px 4px #10234f08,0 1px #ffffff47}
+nav>button.active:not(.arriving),nav>button.active:hover,nav>button.active.arriving:before,
+#room header .actions,#room header #members,#room header #sidebar,#room header #back,#new,.item .tools,
+#room #latest,#welcome .secondary,dialog .themes,.fl-segments,.fl-positions{
+ background:var(--spec),var(--thin);box-shadow:var(--lens);backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost)
+}
+#room header .actions{padding:2px 4px;gap:1px}
+#room header .actions:before{display:none}
+#room header :is(#members,#sidebar,#back):hover,#new:hover{background-color:var(--chip)}
+#room .item .avatar.bot{background:var(--thin);color:var(--highlight);box-shadow:var(--lens)}
+#room .item.ai small em{color:var(--highlight)}
+main.chronicle #room #list .item.ai .bubble:not(.withFile){
+ background:linear-gradient(114deg,#6f8db215,#737ab50e 48%,#7a92c607);
+ box-shadow:inset 2px 0 color-mix(in srgb,var(--accent) 45%,transparent)
+}
+#room #composer{
+ background:var(--spec),var(--thin);box-shadow:var(--lens),0 9px 30px -11px #1d2b4f19;
+ border:1px solid var(--hairline);backdrop-filter:var(--frost)
+}
+#room #composer:focus-within{box-shadow:var(--lens),0 4px 22px #1b31500e,0 0 0 2px #7892b31a}
+#room #composer #ai{border-radius:16px;color:var(--highlight)}
+#room #composer #ai:hover{background:var(--thin);box-shadow:var(--lens)}
+#room .controls button:active,.fl-segments button:active,.fl-positions button:active{transform:scale(.94)}
+dialog,dialog:has(#profileForm),dialog:has(#floatEditor){
+ background:var(--spec),linear-gradient(var(--glass),var(--glass)),var(--pane);box-shadow:var(--lift);
+ border:1px solid var(--hairline);backdrop-filter:blur(36px) saturate(125%)
+}
+dialog header{background:transparent}
+dialog:has(#panel) header{background:linear-gradient(var(--canvas) 0%,color-mix(in srgb,var(--canvas) 68%,transparent));backdrop-filter:blur(22px)}
+dialog .secondary,.fl-preview .fl-sample,#floatEditor [aria-pressed=true]:not(.fl-item),.pf-shelf .pf-option[aria-pressed=true]{
+ background:var(--thin);box-shadow:var(--lens)
+}
+dialog .secondary:hover{background-color:var(--control)}
+#floatEditor .fl-sample{background:var(--fl-dew),var(--fl-milk);color:var(--fl-ink)}
+/* A single continuous material, even across the native title-bar boundary. */
+:is([data-float=alert],[data-float=mini]) #floatCapsule{
+ background:var(--spec),var(--fl-dew),var(--fl-milk);
+ box-shadow:var(--lens),inset 0 0 0 1px var(--fl-edge),var(--fl-shadow)
+}
+#floatBar .fl-halo svg,#floatCapsule .fl-halo svg{display:block}
+[data-float=open] main #room,[data-float=open][data-theme=dark] main #room{
+ background:linear-gradient(transparent,color-mix(in srgb,var(--canvas) 51%,transparent) 27%,color-mix(in srgb,var(--canvas) 14%,transparent));
+ box-shadow:none
+}
+[data-float=open] #room header :is(#back,.actions){background:transparent;box-shadow:none;backdrop-filter:none}
+[data-float=open] #room #composer{background:var(--spec),var(--thin);box-shadow:var(--lens);border-color:var(--hairline)}
+@media(max-width:680px){
+ #room .item .bubble>span{font-size:17px}
+ #room header .actions{padding:1px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{background:var(--paper)!important}
+ main #room,#room #composer,#room header .actions,dialog,dialog:has(#profileForm),dialog:has(#floatEditor){background:var(--canvas)!important}
+ #floatCapsule,#floatBar{background:var(--fl-milk)!important}
+}
