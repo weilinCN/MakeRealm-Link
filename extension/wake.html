@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>助理唤醒 · MakeRealm Link</title>
+  <link rel="stylesheet" href="wake.css">
+  <script defer src="wake-ui.js"></script>
+</head>
+<body>
+<main>
+  <header><img src="icon40.png" width="28" height="28" alt=""><strong>MakeRealm <span>Link</span></strong>
+    <button id="refresh">刷新列表</button>
+  </header>
+  <h1>助理唤醒</h1>
+  <p>把 Link 连接台与原助理的专用对话绑定。请保持两个标签页打开并登录 AI 服务，电脑休眠或网页暂停时可能无法回复。</p>
+  <section id="active" hidden>
+    <h2>已绑定的对话</h2>
+    <ul id="bindings"></ul>
+    <small>解绑后，浏览器仍保留网站权限。可在扩展管理中撤销。</small>
+  </section>
+  <section>
+    <h2>允许访问哪个网站？</h2>
+    <p>仅授权你使用的站点。浏览器会允许扩展读取和更改该站点的页面。授权后还需选择具体对话。</p>
+    <div id="providers"></div>
+  </section>
+  <form>
+    <label for="pair">Link 连接台</label>
+    <select id="pair" required></select>
+    <label for="chat">原助理的专用对话</label>
+    <select id="chat" required></select>
+    <small>找不到对应页面？在同一浏览器中打开已配对的访客页和有独立地址的对话，再点「刷新列表」。</small>
+    <label class="consent"><input id="consent" type="checkbox" required>
+      <span>我确认该专用对话无私人历史，已关闭工具。我同意将授权范围内的群聊点名问题自动提交给所选第三方 AI，并将回答自动发回群内，所有群成员均可见。</span>
+    </label>
+    <footer><button id="bind" disabled>绑定并自动回复</button></footer>
+  </form>
+  <div id="status" role="status" aria-live="polite"></div>
+</main>
+</body>
+</html>

@@ -8,6 +8,12 @@
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
 
+## 浏览器扩展 · 原助理唤醒（实验版）
+
+[下载 Chrome / Edge 助理唤醒扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Wake.zip) · [支持范围与安装说明](extension/WAKE.md)
+
+可选绑定 Gemini、Claude、DeepSeek 的指定网页对话。首次绑定需本人授权站点并选定现有对话。扩展依赖网页结构，必须保留原对话和配对页，未在第三方真实账号上验收。它与只打开聊天小窗的浏览器扩展分开安装。
+
 ## Windows 2.15.3 · 内置接题与应答
 
 在「群助理与权限 → 用提示词自动连接」选择授权后生成邀请，点「在本机直接配对」。客户端把邀请直接交给内置应答器，省去复制和粘贴。确认模型、权限和配对码后，获准的点名会自动接题并引用回群。使用长期配对的 Windows 本机模型时，可选择随 Link 启动恢复。已有的个人浏览器助理不会被本机模型替代。
