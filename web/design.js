@@ -1,10 +1,10 @@
 'use strict';
-// A pair of linked, fluted paper forms. Each vertex belongs to an actual ring.
+// A pair of linked glass forms. Each vertex belongs to an actual ring.
 // Fall back to the engraved vector mark when a WebGL2 context is unavailable.
 (()=>{
  const plate=document.querySelector('#scenery'),gate=document.querySelector('#gate');
  const canvas=document.createElement('canvas'),control=document.querySelector('#playArt');
- const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:false,powerPreference:'low-power'});
+ const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power'});
  if(!gl)return;
  const vertex=`#version 300 es
  precision highp float;
@@ -17,7 +17,7 @@
  const float tau=6.28318530718;
  mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
  vec3 form(float u,float v){
-   float spin=u*1.5+side*.43+t*.078;
+   float spin=u*1.5+side*.43+t*.115;
    vec2 p=rot(spin)*vec2(.415*cos(v),.221*sin(v));
    float radius=1.+p.x+.045*cos(u*3.+t*.11);
    return vec3(cos(u)*radius,sin(u)*radius,p.y+.105*sin(2.*u+side));
@@ -50,23 +50,32 @@
  out vec4 col;
  void main(){
   vec3 n=normalize(normal);
-  float v=across*66.;
-  float f=fract(v),a=clamp(fwidth(v),.002,1.);
-  float ridge=sin(v*6.283185);
-  float groove=(1.-smoothstep(.0,.13+a*.45,min(f,1.-f)));
-  float visibility=1.-smoothstep(.26,.92,a);
-  vec3 light=normalize(vec3(-.55,.93,.56));
-  float key=max(0.,dot(n,light)),fill=dot(n,normalize(vec3(.8,-.1,.5)));
-  float soft=.18+.6*key+.22*max(fill,0.)+.08*deep;
-  float edge=pow(max(1.-n.z,0.),3.);
-  float amount=soft*(.5+.5*occ)+.1*edge;
-  amount+=visibility*(.07*ridge-.235*groove)*(.24+.76*amount);
-  vec3 shadow=side>0.?vec3(.17,.156,.228):vec3(.139,.14,.155);
-  vec3 middle=side>0.?vec3(.645,.625,.765):vec3(.689,.686,.69);
-  vec3 lit=side>0.?vec3(.97,.959,1.):vec3(.999,.986,.954);
-  vec3 ink=mix(shadow,middle,clamp(amount*1.85,0.,1.));
-  ink=mix(ink,lit,smoothstep(.48,1.015,amount));
-  ink+=.04*edge;
+  float key=dot(n,normalize(vec3(-.54,.78,.48)));
+  float fill=dot(n,normalize(vec3(.77,-.39,.4)));
+  float rim=pow(1.-clamp(n.z,0.,1.),3.);
+  vec3 r=reflect(vec3(0.,0.,-1.),n);
+  float sky=r.y-.39*r.x;
+  float panel=smoothstep(.15,.58,sky);
+  float strip=1.-smoothstep(.02,.073,abs(sky-.62));
+  float sidePanel=pow(max(dot(r,normalize(vec3(.87,.23,-.36))),0.),14.);
+  float loPanel=pow(max(dot(r,normalize(vec3(-.24,-.8,-.5))),0.),20.);
+  float haze=smoothstep(-.54,1.,key);
+  float shade=(.265+.46*haze+.216*max(fill,0.)+.09*deep)*(.6+.4*occ);
+  float film=.5+.5*sin(n.y*3.+n.x*2.+across*6.2831853*2.);
+  vec3 shadeColor=side>0.?vec3(.157,.194,.424):vec3(.163,.263,.416);
+  vec3 midColor=side>0.?mix(vec3(.462,.583,.861),vec3(.65,.572,.868),film):mix(vec3(.526,.698,.904),vec3(.708,.782,.858),film);
+  vec3 topColor=side>0.?vec3(.949,.946,1.):vec3(1.,.997,.992);
+  vec3 ink=mix(shadeColor,midColor,smoothstep(.17,.58,shade));
+  ink=mix(ink,topColor,smoothstep(.47,.944,shade));
+  ink+=vec3(.04,.03,.07)*max(fill,0.);
+  ink=mix(ink,vec3(1.),.17*panel+.13*strip+.83*sidePanel+.51*loPanel);
+  ink=mix(ink,vec3(.99,.999,1.),.82*rim);
+  float rings=across*64.;
+  float visible=1.-smoothstep(.26,.8,fwidth(rings));
+  float groove=1.-smoothstep(.012,.21,min(fract(rings),1.-fract(rings)));
+  ink+=(.019*sin(rings*6.283185)-.072*groove)*visible;
+  float caustic=pow(1.-smoothstep(0.,.15,abs(r.y+.68*r.x+.49)),2.);
+  ink+=vec3(.04,.085,.115)*caustic+.029*rim;
   col=vec4(ink,1.);
  }`;
  function shader(type,source){
@@ -82,17 +91,17 @@
  let x=0,y=0,tx=0,ty=0,phase=0,paused=false,raf=0,last=0,broken=false;
  function draw(now){
   raf=0;
-  if(document.hidden||broken||!canvas.clientWidth)return;
+  if(document.hidden||broken||!canvas.clientWidth||!canvas.clientHeight)return;
   const dt=Math.min(.1,Math.max(0,now-last)/1000);last=now;
   const moving=!paused&&!LinkMotion.reduced&&!gate.hidden;
   if(moving){
    const ease=1-Math.exp(-dt*5);x+=(tx-x)*ease;y+=(ty-y)*ease;phase+=dt
   }
-  const pixel=Math.min(2,devicePixelRatio,1450/canvas.clientWidth);
+  const pixel=Math.min(2.3,Math.max(1.65,devicePixelRatio),1400/canvas.clientWidth);
   const w=Math.round(canvas.clientWidth*pixel),h=Math.round(canvas.clientHeight*pixel);
   if(w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h}
   gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const s=Math.min(w/4.33,h/3.67);
+  const s=Math.min(w/4.39,h/3.76)*(1.+.017*Math.sin(phase*.64));
   gl.uniform2f(ids.size,s*2/w,s*2/h);
   gl.uniform1f(ids.t,phase);
   gl.uniform1f(ids.roll,.49+x*.10+.055*Math.sin(phase*.45));
@@ -104,8 +113,8 @@
  function wake(){if(!raf)raf=requestAnimationFrame(draw)}
  const welcome=document.querySelector('.welcomeMark');
  function update(){
-  if(gate.hidden&&canvas.parentElement!==welcome)welcome.append(canvas);
-  if(!gate.hidden&&canvas.parentElement!==plate)plate.append(canvas);
+  if(!broken&&gate.hidden&&canvas.parentElement!==welcome)welcome.append(canvas);
+  if(!broken&&!gate.hidden&&canvas.parentElement!==plate)plate.append(canvas);
   control.hidden=LinkMotion.reduced||broken;
   control.title=paused?'播放双环动画':'暂停双环动画';control.setAttribute('aria-label',control.title);
   control.setAttribute('aria-pressed',String(paused));wake()

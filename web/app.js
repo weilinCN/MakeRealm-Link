@@ -77,7 +77,7 @@ async function api(path,body){
 }
 function reset(){
  Vault.clear();visibleMedia.disconnect();
- cloudSession?.stop();cloudSession=null;cloudReady=false;
+ cloudSession?.stop();cloudSession=null;cloudReady=false;clearInbox();
  $('#remember').checked=false;$('#confirmPwd').value='';$('#user').value='';$('#toast').hidden=true;
  $('#title').textContent=$('#name').textContent=$('#meta').textContent=search.value='';
  $('#stack').replaceChildren();$('#avatar').textContent='';$('#replying').replaceChildren();
@@ -217,11 +217,15 @@ let accountSequence=0;
 function start(data){
  me=data.user;$('#pwd').value='';$('#confirmPwd').value='';$('#registrationCode').value='';$('#remember').checked=false;$('#gate').hidden=true;$('main').hidden=false;
  $('#name').textContent=me.username;avatar(me,$('#avatar'));update(data);connect();
- paintTheme();if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches)openRoom(orderedRooms()[0])
+ paintTheme();if(joining)group(true);else if(rooms.length&&!matchMedia('(max-width:680px)').matches){
+  let prior;
+  try{prior=Number(localStorage.getItem(inboxKey('last')))}catch{}
+  openRoom(rooms.find(r=>r.id===prior)||orderedRooms()[0])
+ }
 }
 function update(data){
  if(!me)return;if(me.id!==data.user.id){location.reload();return}
- rooms=data.rooms;
+ rooms=data.rooms;initInbox();
  me=data.user;avatar(me,$('#avatar'));
  if(!rooms.length)setFocusView(false);
  if(active){active=rooms.find(r=>r.id===active.id);if(!active){dlg.close();back()}else{
@@ -234,6 +238,108 @@ function update(data){
 function connection(ok){
  if(cloud)cloudReady=ok;
  $('#status').textContent=ok?'在线':'正在重连…';$('#status').classList.toggle('ok',ok);if(active)meta()
+}
+// Cursor state is scoped to this origin, user and room. Never persist content, invites or keys.
+const inbox=new Map();
+const inboxKey=id=>'mrl-inbox-v1:'+me.id+':'+id;
+let opening=0;
+function stored(key){
+ try{
+  const v=JSON.parse(localStorage.getItem(key));
+  if(Number.isSafeInteger(v?.through)&&v.through>=0&&Number.isSafeInteger(v.read)&&v.read>=0&&v.read<=v.through&&Array.isArray(v.pending))
+   return {through:v.through,read:v.read,pending:new Set(v.pending.filter(id=>Number.isSafeInteger(id)&&id>v.read&&id<=v.through))}
+ }catch{}
+}
+function saveCursor(p){
+ if(inbox.get(p.id)!==p)return;
+ // The contiguous read watermark stops before the earliest as-yet-unseen message.
+ p.read=p.pending.size?p.pending.values().next().value-1:p.through;
+ if(p.pending.size)unread.set(p.id,p.pending.size);else unread.delete(p.id);
+ try{
+  const old=stored(p.key);
+  // A second tab may have already read some messages or fetched a later page.
+  const through=Math.max(p.through,old?.through||0);
+  const pending=old&&old.through>p.through?[...old.pending].filter(id=>id>p.through):[];
+  const ids=[...p.pending].filter(id=>!old||id>old.through||old.pending.has(id)).concat(pending);
+  localStorage.setItem(p.key,JSON.stringify({through,read:ids.length?ids[0]-1:through,pending:ids}))
+ }catch{} // Storage may be disabled. Keep this session's in-memory state.
+}
+function initInbox(){
+ for(const [id,p] of inbox)if(!rooms.some(r=>r.id===id)){
+  clearTimeout(p.timer);inbox.delete(id);unread.delete(id);previews.delete(id);
+  try{localStorage.removeItem(p.key)}catch{}
+ }
+ for(const r of rooms)if(!inbox.has(r.id)){
+  const id=r.id,key=inboxKey(id),saved=stored(key);
+  const p={id,key,through:r.last?.id||0,pending:new Set(),...saved,target:0,delay:0};
+  inbox.set(id,p);saveCursor(p)
+ }
+}
+function clearInbox(){
+ for(const p of inbox.values())clearTimeout(p.timer);
+ inbox.clear();opening=0
+}
+window.addEventListener('storage',e=>{
+ for(const p of inbox.values())if(p.key===e.key){
+  const v=stored(p.key);if(!v)return;
+  // Do not adopt another tab's sync cursor. Its rendered history is not ours.
+  for(const id of p.pending)if(id<=v.through&&!v.pending.has(id))p.pending.delete(id);
+  if(p.pending.size)unread.set(p.id,p.pending.size);else unread.delete(p.id);
+  nav();scheduleRead();return
+ }
+});
+// Only a consecutive GET page can advance the sync cursor. A POST or WebSocket
+// event may arrive before an earlier message in this room.
+function catchUp(id,lastId){
+ const p=inbox.get(id);
+ if(!p)return;
+ p.target=Math.max(p.target,lastId);
+ if(p.running||p.timer||p.target<=p.through)return p.running;
+ p.running=pull().catch(()=>{
+  if(inbox.get(id)!==p)return;
+  p.delay=Math.min(30000,p.delay?2*p.delay:1400);
+  p.timer=setTimeout(()=>{p.timer=null;catchUp(id,p.target)},p.delay)
+ }).finally(()=>{p.running=null});
+ return p.running;
+ async function pull(){
+  while(inbox.get(id)===p&&p.through<p.target){
+   const page=await api('rooms/'+id+'/messages?after='+p.through);
+   if(inbox.get(id)!==p)return;
+   const unique=new Map();
+   for(const m of page.messages)if(m.roomId===id&&m.id>p.through)unique.set(m.id,m);
+   const rows=[...unique.values()].sort((a,b)=>a.id-b.id);
+   if(!rows.length)throw Error('未能同步消息');
+   // The history API returns ascending IDs. Commit each page independently.
+   if(active?.id===id)await displayBatch(rows);
+   if(inbox.get(id)!==p)return;
+   const old=stored(p.key);
+   for(const m of rows){
+    if(m.id<=p.through)continue;
+    if(m.user.id!==me.id&&(!old||m.id>old.through||old.pending.has(m.id)))p.pending.add(m.id);
+    p.through=m.id
+   }
+   p.delay=0;saveCursor(p);
+   const last=rows.at(-1);
+   if((previews.get(id)?.id||0)<last.id)previews.set(id,last);
+   nav();if(active?.id===id)scheduleRead()
+  }
+ }
+}
+async function displayBatch(rows){
+ if(rows.length===1&&opening!==epoch)return receive(rows[0],true);
+ const key=epoch,r=active;
+ const batch=r.keyId?await Promise.all(rows.map(m=>Vault.open(me.id,r,m))):rows;
+ if(epoch!==key)return;
+ const show=near()&&!document.hidden&&!dlg.open&&$('#lookup').hidden;
+ const seen=new Set(messages.map(m=>m.id)),fresh=batch.filter(m=>!seen.has(m.id));
+ if(!fresh.length)return;
+ messages.push(...fresh);messages.sort((a,b)=>a.id-b.id);
+ if(opening===epoch)return;
+ render();
+ if(show){
+  const first=fresh.find(m=>m.user.id!==me.id);
+  if(first)jumpTo(first.id);else bottom()
+ }else $('#latest').hidden=false
 }
 function syncCloud(){
  cloudSession?.stop();
@@ -252,23 +358,8 @@ function syncCloud(){
    if(rooms.length!==current.size||rooms.some(r=>!current.has(r.id)||previous.get(r.id)?.rev!==current.get(r.id).rev)){
     const snapshot=await api('me');if(stopped)return;update(snapshot)
    }
-   for(const {id,lastId} of current.values()){
-    if(!rooms.some(r=>r.id===id))continue;
-    let cursor=previous.get(id)?.lastId;
-    if(cursor===undefined)continue;
-    // An outgoing POST can finish before a preceding remote message arrives.
-    // Only advance the cursor after a complete delta, never on POST responses.
-    while(lastId>cursor){
-     const page=await api('rooms/'+id+'/messages?after='+cursor);if(stopped)return;
-     if(!page.messages.length)break;
-     for(const m of page.messages)if(m.id<=lastId)await receive(m);
-     const next=page.messages.at(-1).id;
-     if(!page.more||next<=cursor)break;
-     cursor=next
-    }
-   }
-   if(active&&current.has(active.id)&&!previous.has(active.id))await historyPage();
-   if(stopped)return;
+   // One slow room must not stall another room's polling or progress.
+   for(const {id,lastId} of current.values())catchUp(id,lastId);
    previous=current;connection(true);delay=document.hidden?12000:active?1300:2900
   }catch{
    if(stopped)return;
@@ -284,14 +375,14 @@ function connect(){
  const socket=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
  socket.onopen=async()=>{
   if(socket!==ws)return;connection(true);retry=800;
-  try{const data=await api('me');if(ws!==socket)return;update(data);if(active)await historyPage(messages.length?'after':'')}
+  try{const data=await api('me');if(ws!==socket)return;update(data);for(const r of rooms)catchUp(r.id,r.last?.id||0)}
   catch(e){toast(e)}
  };
  socket.onmessage=async e=>{
   if(socket!==ws)return;
   const d=JSON.parse(e.data);
   if(d.type==='rooms'){try{update(await api('me'))}catch(e){toast(e)}}
-  if(d.type==='message')receive(d.message)
+  if(d.type==='message')catchUp(d.message.roomId,d.message.id)
  };
  socket.onclose=()=>{
   if(socket!==ws)return;
@@ -322,6 +413,7 @@ function avatar(user,n=el('span','','avatar')){
  n.classList.toggle('realm',room);
  n.title=user.name||user.username;n.setAttribute('aria-label',n.title);
  if(room){
+  n.dataset.palette=String((user.id-1)%6);
   n.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="'+roomMarks[(user.id-1)%roomMarks.length]+'"/></svg>';
  }else{
   n.dataset.person=user.id;n.dataset.tone=user.avatar??((user.id-1)%faceTones.length);
@@ -350,7 +442,7 @@ function nav(){
  const focused=n.contains(document.activeElement)?document.activeElement.dataset.rid:null;
  $('#count').textContent=rooms.length||'';n.replaceChildren();
  for(const r of orderedRooms().filter(r=>r.name.toLowerCase().includes(filter)&&(!filterUnread||unread.get(r.id)))){
-  const b=button('',()=>{if(active?.id===r.id){bottom();return}openRoom(r)},'',active?.id===r.id?'active':''),c=el('div','','grow');
+  const b=button('',()=>{if(active?.id===r.id){jumpUnread();return}openRoom(r)},'',active?.id===r.id?'active':''),c=el('div','','grow');
   b.dataset.rid=String(r.id);if(active?.id===r.id)b.setAttribute('aria-current','true');
   const m=latest(r),top=row(el('strong',r.name)),s=states.get(r.id),draftText=active?.id!==r.id&&(s?.text||s?.file?.name);
   if(m)top.append(el('time',clock(m.time)));
@@ -458,7 +550,7 @@ async function roomLock(r){
  catch(e){if(active?.id===r.id){$('#locked').hidden=false;toast(e)}}
 }
 $('#prefs').onclick=()=>{
- const controls=[themes(),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
+ const controls=[themes(),action('账号与安全',accountSecurity,'security','secondary'),el('p',warning+' · 界面 2.6'),el('p','实时接收消息 · AI 只在你主动请求时参与，不会自动发送。')];
  const reduce=button('减少动态效果',()=>{
   LinkMotion.toggle();reduce.setAttribute('aria-pressed',String(LinkMotion.reduced))
  },'reduceMotion');
@@ -514,7 +606,7 @@ $('#back').onclick=()=>{
  back();LinkMotion.animate($('aside'),[{transform:'translateX(-18px)',opacity:.4},{transform:'none',opacity:1}],280)
 };
 function meta(){
- $('#title').textContent=active.name;$('#roomName').classList.toggle('encrypted',!!active.keyId);
+ $('#roomName').setAttribute('aria-label',active.name+'，群成员与邀请');$('#title').textContent=active.name;$('#roomName').classList.toggle('encrypted',!!active.keyId);
  $('#meta').textContent=active.members.length+' 位成员'+(active.keyId?' · 端到端加密':cloud?' · 普通群':'')+((cloud?cloudReady:ws?.readyState===1)?'':' · 正在连接…');
  const stack=$('#stack'),signature=active.members.slice(0,3).map(m=>m.id+'.'+m.avatar).join('/');
  if(stack.dataset.signature!==signature){stack.dataset.signature=signature;stack.replaceChildren(...active.members.slice(0,3).map(m=>avatar(m)))}
@@ -642,51 +734,109 @@ function renderEmpty(){
 }
 
 function openRoom(r){
- active=r;epoch++;messages=[];more=false;unread.delete(r.id);
+ active=r;epoch++;messages=[];more=false;opening=epoch;
+ try{localStorage.setItem(inboxKey('last'),String(r.id))}catch{}
  $('#room').hidden=false;$('#welcome').hidden=true;$('#lookup').hidden=true;search.value='';
  $('#latest').hidden=true;$('#older').hidden=true;list.replaceChildren(el('p','加载中…'));
  roomLock(r);meta();nav();editor();motion($('#roomName'),'arrive');
  const revision=epoch;
- historyPage().then(()=>{if(epoch===revision)LinkMotion.history(list)}).catch(e=>toast(e))
+ historyPage().then(()=>{
+  if(epoch!==revision)return;
+  opening=0;
+  if(!jumpTo(firstUnread()))bottom();
+  LinkMotion.history(list);scheduleRead()
+ }).catch(e=>{
+  if(epoch!==revision)return;
+  opening=0;toast(e);
+  list.replaceChildren(button('重新加载消息',()=>openRoom(active),'','secondary'))
+ })
 }
-let pinnedToEnd=true;
-function bottom(){pinnedToEnd=true;timeline.scrollTop=timeline.scrollHeight;$('#latest').hidden=true}
+let pinnedToEnd=true,readFrame;
+function firstUnread(){return inbox.get(active?.id)?.pending.values().next().value}
+function jumpTo(id){
+ const target=id&&document.getElementById('msg-'+id);
+ if(!target)return false;
+ pinnedToEnd=false;
+ timeline.scrollTop+=target.getBoundingClientRect().top-timeline.getBoundingClientRect().top-38;
+ pinnedToEnd=near();motion(target,'flash');scheduleRead();return true
+}
+function scheduleRead(){
+ if(readFrame)return;
+ readFrame=requestAnimationFrame(()=>{
+  readFrame=0;
+  if(!active||opening===epoch||$('#room').hidden||document.hidden||dlg.open||!$('#lookup').hidden)return;
+  const p=inbox.get(active.id),box=timeline.getBoundingClientRect();
+  if(!p||!box.height||!box.width)return;
+  const count=p.pending.size;
+  if(count){
+   // Only acknowledge a message once its actual, unlocked bubble enters the viewport.
+   for(const m of messages){
+    if(!p.pending.has(m.id)||m.locked)continue;
+    const node=document.getElementById('msg-'+m.id);if(!node)continue;
+    const rect=node.getBoundingClientRect();
+    if(rect.top>=box.bottom)break;
+    if(rect.height>0&&rect.bottom>box.top+5&&rect.top<box.bottom-5)p.pending.delete(m.id)
+   }
+   if(p.pending.size!==count){saveCursor(p);nav()}
+  }
+  const first=firstUnread(),latest=$('#latest');
+  latest.lastElementChild.textContent=first?'首条未读':'回到最新';
+  latest.title=first?'定位首条未读消息':'回到最新消息';
+  latest.hidden=!first&&near()
+ })
+}
+document.addEventListener('visibilitychange',scheduleRead);
+dlg.addEventListener('close',scheduleRead);
+function bottom(){pinnedToEnd=true;timeline.scrollTop=timeline.scrollHeight;$('#latest').hidden=true;scheduleRead()}
 function near(){return timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<85}
-timeline.onscroll=()=>{pinnedToEnd=near();if(pinnedToEnd)$('#latest').hidden=true};
+timeline.onscroll=()=>{pinnedToEnd=near();scheduleRead()};
 new ResizeObserver(()=>{
- if(active&&pinnedToEnd&&$('#lookup').hidden)bottom()
+ if(active&&pinnedToEnd&&$('#lookup').hidden)bottom();else scheduleRead()
 }).observe(timeline);
-$('#latest').onclick=()=>timeline.scrollTo({top:timeline.scrollHeight,behavior:LinkMotion.reduced?'instant':'smooth'});
+function jumpUnread(){
+ const first=firstUnread();
+ if(first&&$('#lookup').hidden){
+  if(!jumpTo(first))openRoom(active);
+ }else timeline.scrollTo({top:timeline.scrollHeight,behavior:LinkMotion.reduced?'instant':'smooth'})
+}
+$('#latest').onclick=jumpUnread;
 async function historyPage(dir=''){
- const key=epoch,room=active.id;
- let pivot=dir==='before'?messages[0]?.id:messages.at(-1)?.id;
- do{
-  const data=await api('rooms/'+room+'/messages'+(dir?'?'+dir+'='+pivot:''));
+ const key=epoch,r=active,room=r.id;
+ const path='rooms/'+room+'/messages';
+ let data=await api(path+(dir?'?before='+messages[0].id:''));
+ if(key!==epoch)return;
+ // Reopening after a long absence can put the first unread before the latest page.
+ // Use the history cursor rather than assuming message IDs in a room are consecutive.
+ if(!dir){
+  await catchUp(room,Math.max(data.messages.at(-1)?.id||0,latest(r)?.id||0));
   if(key!==epoch)return;
-  const r=active;
-  if(r.keyId)data.messages=await Promise.all(data.messages.map(m=>Vault.open(me.id,r,m)));
-  if(key!==epoch)return;
-  const h=timeline.scrollHeight,scroll=near();
-  if(dir!=='after')more=data.more;
-  const map=new Map(messages.map(m=>[m.id,m]));data.messages.forEach(m=>map.set(m.id,m));
-  messages=Array.from(map.values()).sort((a,b)=>a.id-b.id);
-  if(dir!=='after'||data.messages.length)render();
-  if(dir==='before')timeline.scrollTop+=timeline.scrollHeight-h;else if(!dir||scroll)bottom();
-  if(dir!=='after'||!data.more||!data.messages.length)return;
-  pivot=data.messages.at(-1).id
- }while(true)
+  while(data.more&&firstUnread()<data.messages[0]?.id){
+   const older=await api(path+'?before='+data.messages[0].id);
+   if(key!==epoch)return;
+   if(!older.messages.length||older.messages[0].id>=data.messages[0].id)break;
+   data={messages:older.messages.concat(data.messages),more:older.more}
+  }
+ }
+ if(r.keyId)data.messages=await Promise.all(data.messages.map(m=>Vault.open(me.id,r,m)));
+ if(key!==epoch)return;
+ const h=timeline.scrollHeight;
+ more=data.more;
+ const map=new Map(messages.map(m=>[m.id,m]));data.messages.forEach(m=>map.set(m.id,m));
+ messages=Array.from(map.values()).sort((a,b)=>a.id-b.id);
+ render();if(dir==='before')timeline.scrollTop+=timeline.scrollHeight-h;
+ scheduleRead()
 }
 $('#older').onclick=guarded($('#older'),()=>historyPage('before'));
 const summary=m=>m.user.username+' · '+(m.text||m.file?.name||'').slice(0,80);
-async function receive(m){
+async function receive(m,delta=false){
  const r=rooms.find(x=>x.id===m.roomId),id=me?.id;
  if(r?.keyId){m=await Vault.open(id,r,m);if(me?.id!==id)return}
  if(!me||!rooms.some(r=>r.id===m.roomId))return;
  if(active?.id===m.roomId&&m.user.id===me.id&&states.get(m.roomId)?.nonce===m.nonce)pending.remove();
  if((previews.get(m.roomId)?.id||0)<m.id)previews.set(m.roomId,m);
- if(active?.id!==m.roomId){if(m.user.id!==me.id)unread.set(m.roomId,1+(unread.get(m.roomId)||0));nav();return}
- nav();if(messages.some(x=>x.id===m.id))return;
- const scroll=near()||m.user.id===me.id,prev=messages.at(-1);
+ if(active?.id!==m.roomId){if(!delta)nav();return}
+ if(!delta)nav();if(messages.some(x=>x.id===m.id))return;
+ const scroll=(near()&&!document.hidden&&!dlg.open&&$('#lookup').hidden)||m.user.id===me.id,prev=messages.at(-1);
  const oldTop=scroll&&LinkMotion.enabled()?list.lastElementChild?.getBoundingClientRect().top:null;
  messages.push(m);
  if(!prev||prev.id>m.id||search.value){messages.sort((a,b)=>a.id-b.id);render()}else appendMessage(m,prev);
@@ -726,7 +876,7 @@ function appendMessage(m,prev){
  if(m.file){
   const f=m.file;bubble.classList.add('withFile');
   if(f.mime.startsWith('image/')){
-   const img=el('img');img.alt=f.name;img.onload=()=>{if(timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight-img.offsetHeight<75)bottom()};mediaSource(img,f);img.loading='lazy';
+   const img=el('img');img.alt=f.name;img.onload=()=>{if(!document.hidden&&pinnedToEnd&&timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight-img.offsetHeight<75)bottom()};mediaSource(img,f);img.loading='lazy';
    img.tabIndex=0;img.setAttribute('role','button');img.onclick=()=>viewAsset(f,item);img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click()}};bubble.append(img)
   }else if(f.mime.startsWith('video/')){
    const v=el('video');v.controls=true;v.preload='metadata';v.playsInline=true;mediaSource(v,f);bubble.append(v)

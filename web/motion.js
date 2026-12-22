@@ -103,7 +103,7 @@ const LinkMotion=(()=>{
    const box=r.getBoundingClientRect();if(box.bottom<bounds.top)break;
    if(box.top<bounds.bottom)rows.push(r)
   }
-  rows.reverse().forEach((r,i)=>animate(r,[{opacity:0,transform:'translateY(11px)'},{opacity:1,transform:'none'}],290,24*i));
+  rows.reverse().forEach((r,i)=>animate(r,[{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],180,12*i));
  }
  function arrived(item,viewport,previousTop){
   if(!enabled()||!item)return;
@@ -119,8 +119,8 @@ const LinkMotion=(()=>{
   }
   const mine=item.classList.contains('mine');
   const body=item.querySelector('.bubble');
-  animate(body,[{opacity:0,transform:'translate('+ (mine?8:-7)+'px,'+(mine?29:14)+'px) scale(.92)'},{opacity:1,transform:'none'}],335);
-  for(const n of item.querySelectorAll('small,.avatar'))animate(n,[{opacity:0},{opacity:1}],220,70)
+  animate(body,[{opacity:0,transform:'translate('+ (mine?4:-2)+'px,'+(mine?12:6)+'px) scale(.975)'},{opacity:1,transform:'none'}],225);
+  for(const n of item.querySelectorAll('small,.avatar'))animate(n,[{opacity:0},{opacity:1}],160,35)
  }
  function press(button){
   animate(button.querySelector('svg'),[{transform:'translateY(0)'},{transform:'translateY(-14px)',opacity:0,offset:.42},{transform:'translateY(12px)',opacity:0,offset:.43},{transform:'none',opacity:1}],375,0,slide)

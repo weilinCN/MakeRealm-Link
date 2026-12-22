@@ -2,6 +2,8 @@ import {rooms,auth} from "./rooms";
 import {media} from "./media";
 import html from "./index.html?raw";
 import css from "./style.css?raw";
+import chat from "./chat.css?raw";
+import entry from "./entry.css?raw";
 import client from "./app.js?raw";
 import motion from "./motion.js?raw";
 
@@ -18,12 +20,12 @@ async function route(req:Request,env:any) {
  if(req.method==="GET"){
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
-   if(path==="/style.css")return new Response(css,{headers:{"Content-Type":"text/css; charset=utf-8"}});
+   if(path==="/style.css"||path==="/entry.css"||path==="/chat.css")return new Response(path==="/style.css"?css:path==="/chat.css"?chat:entry,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    const scripts:Record<string,string>={"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.5.1"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.6"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
