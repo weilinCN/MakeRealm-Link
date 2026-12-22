@@ -66,6 +66,7 @@
   refresh()
  }
  function refresh(){
+  visible('resumeRow',!!info?.persistent&&local()&&!info.revoking);
   const hasModel=!!selected()&&(local()||!!$('key').value.trim())&&!base.saved?.revoking;
   const valid=info&&hasModel&&$('consent').checked;
   visible('tryModel',hasModel);
@@ -139,6 +140,7 @@
   visible('stop',s.active&&!s.revoking);
   text('stop',s.paired?'断开连接':'取消连接');visible('again',ended);
   text('onlineHelp',ended?'':s.revoking?'请等待服务端确认。若暂时断网，长期连接会保留待撤销状态。':
+   s.autoRestore?'关闭窗口将停止应答。下次打开 Link 或应答器将自动恢复，手动暂停后除外。':
    s.persistent?'请保持本窗口和邀请方的 Link 运行。可最小化，关闭后暂停，重新打开可恢复。':'临时连接最长 30 分钟，请保持双方在线。关闭窗口即停止。')
  }
  function unsure(){
@@ -168,6 +170,7 @@
   button.textContent='正在核对设置…';
   try{
    const d=await api.begin({action,consent:action==='revoke'||$('consent').checked,
+    autoRestore:!!info?.persistent&&local()&&$('autoRestore').checked,
     provider:provider(),model:selected(),key:action==='revoke'?'':$('key').value.trim(),
     text:claim,replyMode:info?.replyMode,persistent:info?.persistent});
    if(!d.ok)return warn(d.error);
@@ -192,6 +195,7 @@
   serial++;token++;version++;clearTimeout(timer);warn();
   base=await api.initial();claim='';info=base.saved||null;text('rules',base.rules);
   const saved=!!base.saved;
+  $('autoRestore').checked=saved?info.autoRestore===true:true;
   $('provider').disabled=false;$('invite').value='';
   options('provider',Object.entries(base.providers));
   visible('saved',saved);visible('edit',!saved);visible('invitation',!saved);
@@ -206,6 +210,14 @@
   text('savedModel',saved?base.providers[provider()]+' / '+selected():'');
   text('scope',info?.scope?.replace(' · ','\n')||'');resetModel();
   switchView(false);
+  if(base.restored?.ok){switchView(true);watch(base.restored)}
+  else if(base.restored)warn(base.restored.error);
+  else if(base.existingPair)warn('已有配对，未提交新邀请。要更换助理，请先撤销原配对。');
+  if(base.invitationText&&!saved){
+   const pending=base.invitationText;delete base.invitationText;
+   await parse(pending);
+   if(local()&&!selected())await scan()
+  }
   if(base.unreadable){
    $('config').inert=true;warn('无法读取本机授权。请回到 Link 断开旧配对，并检查当前 Windows 账号与档案。')
   }
@@ -216,6 +228,7 @@
  $('model').onchange=$('modelID').oninput=changed;
  $('trial').onclick=trial;
  $('key').oninput=changed;$('consent').onchange=refresh;
+ $('autoRestore').onchange=requireConsent;
  $('invite').onpaste=e=>{e.preventDefault();parse(e.clipboardData.getData('text/plain'))};
  $('invite').oninput=e=>{if(e.target.value)parse(e.target.value)};
  $('replace').onclick=resetInvite;

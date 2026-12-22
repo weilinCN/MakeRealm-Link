@@ -29,6 +29,7 @@ class Profile:
         self.path = root / ('link-' + name + '.bin')
         self._scope = b'MakeRealm Link/Responder/v1/' + name.encode('ascii')
         self._portable = os.name != 'nt' if portable is None else portable
+        self.auto_restore = False
         self._key = self._salt = None
         self._lock = None
 
@@ -108,6 +109,7 @@ class Profile:
 
     def read(self):
         self._require_lock()
+        self.auto_restore = False
         try:
             with self.path.open('rb') as f:
                 raw = f.read(16385)
@@ -120,12 +122,14 @@ class Profile:
             else:
                 raise ValueError
             data = json.loads(body)
+            consent = data.pop('desktopAutoRestore', False) if not self._portable else False
             if not isinstance(data, dict) or set(data) != {'provider', 'model', 'length', 'grant'}:
                 raise ValueError
             if not all(isinstance(data[k], str) for k in ('provider', 'model', 'length')):
                 raise ValueError
             if not isinstance(data['grant'], dict) or data['grant'].get('responder') != 'runner':
                 raise ValueError
+            self.auto_restore = consent is True
             return data
         except Exception:
             self._key = None
@@ -134,14 +138,18 @@ class Profile:
     def write(self, grant, *, provider, model, length):
         self._require_lock()
         if grant is None:
+            self.auto_restore = False
             self.path.unlink(missing_ok=True)
             return
         if grant.get('persistent') is not True or grant.get('responder') != 'runner':
             raise ProfileError('只允许保存本机长期授权。')
         fields = ('responder', 'persistent', 'version', 'replyMode', 'pass', 'secret',
                   'floor', 'cursor', 'lastTask', 'paused', 'revoking')
-        body = json.dumps(dict(provider=provider, model=model, length=length,
-                               grant={k: grant[k] for k in fields})).encode('utf8')
+        record = dict(provider=provider, model=model, length=length,
+                      grant={k: grant[k] for k in fields})
+        if self.auto_restore and not self._portable and not grant['revoking']:
+            record['desktopAutoRestore'] = True
+        body = json.dumps(record).encode('utf8')
         if self._portable:
             if self.needs_password:
                 raise ProfileError('请先解锁档案。')

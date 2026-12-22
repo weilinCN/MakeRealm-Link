@@ -44,6 +44,16 @@
  Object.defineProperty(window,'MakeRealmLink',{value:Object.freeze({
   onMention:fn=>attach(fn,false),onRequest:fn=>attach(fn,true)
  })});
+ // Optional in-page capability exposed by the original host. No scanning
+ // ports, model substitutions or forwarding invitations to another origin.
+ function bindHost(){
+  if(reader||stopped||!accepted||replyMode==='manual')return;
+  const host=window.MakeRealmAssistant;
+  if(!host||typeof host.replyText!=='function')return;
+  const reply=host.replyText.bind(host);
+  attach(({text,deadline,signal,delivery})=>reply(text,Object.freeze({deadline,signal,delivery})),false)
+ }
+ window.addEventListener('makerealm-assistant-ready',bindHost);
  function dispatch(){
   if(!reader||!accepted||stopped||offline||phase!=='question'||!task||task===handled||
      edited||$('draft').value||deadline<=Date.now()||(!sourceId&&!reader.drafts))return;
@@ -338,6 +348,7 @@
    else if(phase!==data.phase||fresh)notice();
    else if(manual)notice('已刷新，当前状态未改变。');
    show(data.phase,fresh);
+   bindHost();
    if(data.phase==='question')dispatch()
   }catch(e){handle(e)}
   finally{
@@ -385,7 +396,7 @@
      $('scopeLine').textContent=modes[replyMode][0]+' · '+id.slice(-6)
     }catch{return disconnect('无法保存连接','请检查浏览器存储权限后重新配对。')}
    }
-   expires=data.expires||expires;accepted=true;notice();show('ready');tick()
+   expires=data.expires||expires;accepted=true;notice();show('ready');bindHost();tick()
   }catch{
    if(!stopped)notice('未确认接受结果。请检查连接后再点击「已阅读并接受」。',true)
   }finally{setBusy(false);$('declineProtocol').disabled=false;consent();schedule()}

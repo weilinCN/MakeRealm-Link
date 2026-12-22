@@ -376,7 +376,7 @@ window.LinkAgents=(()=>{
     if(runner&&d.runnerState==='paused'&&checking++<4){
      line.textContent='规范已接受，正在等待应答器就绪。可在「我的助理」查看状态。';continue
     }
-    const help=runner?LinkReply.health(link)+'。请保持当前 Link 和应答器运行。':LinkReply.automatic(link.replyMode)?'连接页在线，仍需 AI 主动处理问题。手动提问只返回草稿。':'你可以选择问题并审核草稿。';
+    const help=runner?LinkReply.health(link)+'。请保持当前 Link 和应答器运行。':LinkReply.automatic(link.replyMode)?'连接台自动读取。请确认原助理显示已接入，否则只能手动回复。':'你可以选择问题并审核草稿。';
     ready.append(el('span','规范 v'+d.version+' 已接受','agentStage'),el('strong',displayName+' 已连接'),note((link.persistent?'已在此设备保存长期连接。':'')+LinkReply.label(link.replyMode)+'。'+help));
     const launch=runner?button('回群 @ '+displayName,()=>mention({...link,id:agent,owner:me.id,name:displayName}),'pairMention','primary'):button('开始提问',()=>Assist.open(null,'',agent),'pairAsk','primary');
     if(runner&&!['ready','working'].includes(d.runnerState))launch.hidden=true;
@@ -444,7 +444,9 @@ window.LinkAgents=(()=>{
    const intro=note(automatic?'将整段提示词粘贴到通用应答器，或交给能持续操作浏览器的 AI。只选一种，切勿转发或发到群里。':'将整段提示词粘贴给能操作浏览器的 AI。内含一次性链接，请勿转发或粘贴到群里。');
    const option=el('div','','rpTransport');
    if(automatic){
-    option.append(el('b','通用应答器'),note('可选本机模型或自己的 API，不依赖 AI 聊天窗口。'),LinkReply.jump(copyInvite))
+    const direct=typeof desktop()?.pair_responder==='function';
+    if(direct)intro.textContent='使用这台电脑的模型可直接配对。接入其他设备的助理时，再复制上面的提示词。';
+    option.append(el('b',direct?'内置自动应答':'通用应答器'),note(direct?'无需复制邀请或安装脚本。配对时确认模型和权限，之后自动接题。':'可选本机模型或自己的 API，不依赖 AI 聊天窗口。'),LinkReply.jump(copyInvite,prompt))
    }else option.hidden=true;
    let responder='browser',engine=null;
    const channel=note('');channel.id='pairEngine';channel.hidden=true;

@@ -1,12 +1,18 @@
 # MakeRealm Link · 造境互联
 
-**网页版 2.14 · Windows 2.15.2**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
+**网页版 2.14 · Windows 2.15.3**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## Windows 2.15.3 · 内置接题与应答
+
+在「群助理与权限 → 用提示词自动连接」选择授权后生成邀请，点「在本机直接配对」。客户端把邀请直接交给内置应答器，省去复制和粘贴。确认模型、权限和配对码后，获准的点名会自动接题并引用回群。使用长期配对的 Windows 本机模型时，可选择随 Link 启动恢复。已有的个人浏览器助理不会被本机模型替代。
+
+每个 Windows 用户当前支持一个内置默认应答档案。关闭应答窗口会停止本次运行，暂停或撤销后不自动恢复。旧授权保持原设置，云端密钥不随启动恢复。浏览器助理请查看[接题条件](RESPONDER.md)。
 
 ## Windows 2.15.2 · 内置自动读取
 

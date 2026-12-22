@@ -29,7 +29,7 @@ window.LinkReply=(()=>{
    lines.splice(1,0,'申请前先核实你能否持续接收任务。若只能在用户发言时运行，请先保留邀请未使用，并告诉我可把整段提示词粘贴到 MakeRealm Link 通用应答器，选择自己有权使用的模型。不要替我选择模型、创建定时任务或声称已经在后台工作。只有我明确选择按次协作后，才用网页接入。');
    lines.push(
     '本次自动通信范围为'+(mode==='self'?'仅我本人在群里明确 @ 你时':'本群成员在群里明确 @ 你时')+'。仅处理连接台明确标为「自动回群」的提问，每条提交一次。提交后会自动引用原问题回复到群里，无需逐次确认。标为草稿的任务只交给我审核，不可自行发布。',
-    '连接台会自动读取任务。若你的运行环境支持可信的常驻文本回调，请在当前连接页使用 window.MakeRealmLink.onMention 注册你自己的应答函数，收到 {text,deadline,signal} 时直接返回回复文本，取消或超时立即停止。不要把密钥、私有记忆或工具权限交给网页。没有此能力时请据实说明，不能把页面在线当成脚本就绪。每次提问的答复时限为 90 秒。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
+    '连接台会自动读取任务。若你的运行环境支持可信的常驻文本回调，请优先使用宿主内置的 window.MakeRealmAssistant.replyText 应答接口，连接页会自动挂接。也可以在当前连接页使用 window.MakeRealmLink.onMention 注册你自己的应答函数，收到 {text,deadline,signal} 时直接返回回复文本，取消或超时立即停止。不要把密钥、私有记忆或工具权限交给网页。没有此能力时请据实说明，不能把页面在线当成脚本就绪。每次提问的答复时限为 90 秒。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
     '默认用中文自然、简洁地回答，参考篇幅为「'+(lengths.includes(lengthHint)?lengthHint:'按需展开')+'」。保持原有身份和独立判断，区分事实、推测和建议。重要问题综合考虑可行性、价值、成本、执行难度及风险。',
     '同一议题最多 5 轮往返，达成共识后停止。涉及隐私、资金、合同、权限变化、重大分歧或需要我决策时，暂停自动答复并私下向我汇报，不要替我作出承诺。',
     '连接后私下简报一次实际连接状态、授权范围、查看方式及连接期限。只报告能核实的信息。临时断线时请等待连接台恢复。若无法持续运行或授权结束，请如实说明并停止，不要声称后台在线或自行续期。'
@@ -42,10 +42,14 @@ window.LinkReply=(()=>{
  }
  function route(){
   const section=el('div','','rpRoute');
-  section.append(el('b','持续自动回复'),jump(),el('p','先准备模型，再生成 5 分钟邀请。普通 AI 聊天窗口可能无法自行接题。'));
+  section.append(el('b','持续自动回复'),jump(),el('p','内置应答器能自动接题并回群。网页助理需要提供应答能力，仅打开网页无法唤醒模型。'));
   return section
  }
- function jump(prepare){
+ function jump(prepare,prompt){
+  if(prompt&&typeof desktop()?.pair_responder==='function')return action('在本机直接配对',async()=>{
+   if(!await desktop().pair_responder(prompt))throw Error('无法打开内置应答器，请检查邀请是否仍然有效');
+   toast('已打开内置应答器，请在其中核对模型和授权')
+  },'openResponder','agentText');
   if(typeof desktop()?.open_responder==='function')return action(prepare?'复制并打开应答器':'打开通用应答器',async()=>{
    if(prepare&&!await prepare())return;
    if(!await desktop().open_responder())throw Error('请在开始菜单中打开 MakeRealm Link 自动应答器')
@@ -66,7 +70,7 @@ window.LinkReply=(()=>{
   return true
  }
  function health(v){
-  if(v.responder!=='runner')return v.online===false?'等待配对端上线':v.readerState==='working'?'正在回复':v.readerState==='ready'?'原助理脚本已连接':automatic(v.replyMode)?'连接页在线，等待原助理接题':'连接页在线';
+  if(v.responder!=='runner')return v.online===false?'等待配对端上线':v.readerState==='working'?'正在回复':v.readerState==='ready'?'原助理脚本已连接':automatic(v.replyMode)?'连接页在线 · 未检测到自动应答':'连接页在线';
   const state=v.online===false?'应答器离线':({ready:'应答器就绪',working:'正在生成',paused:'应答器已暂停',error:'请检查模型',offline:'应答器离线'})[v.runnerState]||'正在核对应答器';
   return state+' · '+engineName(v.engine)
  }
@@ -192,7 +196,7 @@ window.LinkReply=(()=>{
       if(task&&link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));
       if(d.sourceId!==source){
        if(!raw||task||source<=d.consumed){
-        if(task)status('本次任务已结束，请查看群内回复');
+        if(task)status(d.online&&link.responder!=='runner'&&!d.readerState?'未收到回复 · 未检测到原助理应答':'本次任务已结束，请查看群内回复');
         return
        }
        if(link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));

@@ -389,14 +389,15 @@ def run(browser):
     own.evaluate("""reply => {
         window.mentions = [];
         const ready = new Promise(resolve => { window.finishReply = resolve });
-        window.unsubscribe = window.MakeRealmLink.onMention(async ({text, signal, deadline}) => {
+        window.MakeRealmAssistant = { async replyText(text, {signal, deadline}) {
             window.mentions.push({text, valid: signal instanceof AbortSignal &&
                 !signal.aborted && Number.isFinite(deadline) && deadline > Date.now()});
             await ready;
             return reply;
-        });
+        }};
+        window.dispatchEvent(new Event('makerealm-assistant-ready'));
+        window.dispatchEvent(new Event('makerealm-assistant-ready'));
     }""", SELF_ANSWER)
-    assert own.evaluate("typeof window.unsubscribe === 'function'")
     send_mention(q, OTHER)
     test.received(p, OTHER)
     remain_quiet(p, own, asks, [first['id'], pending['id']])
@@ -412,7 +413,7 @@ def run(browser):
         own.evaluate('window.finishReply()')
     verify_delivery(own, p, q, mine, SELF_ANSWER, sent.value)
     assert own.evaluate('window.mentions') == [{'text': SELF, 'valid': True}]
-    own.evaluate('window.unsubscribe()')
+    assert own.evaluate('window.mentions.length') == 1
     print('PASS visitor listener answered own mention exactly once without a submit click', flush=True)
     print('PASS reconnect cancels pending work; self mode excludes another member', flush=True)
 

@@ -534,10 +534,32 @@ class Desktop:
         return self._chat() and _open_desk()
 
     def open_responder(self):
+        return self._chat() and self.home == CLOUD and self._spawn_reader()
+
+    def pair_responder(self, text):
         if not self._chat() or self.home != CLOUD:
             return False
+        from responder import invitation
         try:
-            # Never pass the invitation, cookies or a URL to the child.
+            invitation(text)
+            data = text.encode('utf-8')
+            return len(data) <= 64000 and self._spawn_reader(data)
+        except (ValueError, TypeError, UnicodeError):
+            return False
+
+    def _resume_reader(self):
+        if not self._instance or self.home != CLOUD:
+            return
+        try:
+            from responder_ui import can_auto_restore
+            if can_auto_restore() and not stop.is_set():
+                self._spawn_reader(resume=True)
+        except Exception:
+            return  # Locked, paused and unavailable profiles stay offline.
+
+    def _spawn_reader(self, data=None, resume=False):
+        try:
+            # Never put invitation data on the clipboard, in argv or in a file.
             args = [sys.executable]
             allowed = {'SYSTEMROOT', 'WINDIR', 'LOCALAPPDATA', 'APPDATA', 'PATH', 'USERPROFILE',
                        'TEMP', 'TMP', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
@@ -550,7 +572,12 @@ class Desktop:
                 env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
             else:
                 args.append(str(BASE / 'app.py'))
-            subprocess.Popen(args + ['--responder'], cwd=BASE, env=env, close_fds=True)
+            flag = '--responder-invite' if data else '--responder-resume' if resume else '--responder'
+            child = subprocess.Popen(args + [flag], cwd=BASE, env=env, close_fds=True,
+                                     stdin=subprocess.PIPE if data else subprocess.DEVNULL)
+            if data:
+                with child.stdin as pipe:
+                    pipe.write(data)
             return True
         except OSError:
             return False
@@ -790,17 +817,46 @@ def _check_floating():
     return False
 
 
+def _read_invite():
+    # Windowed PyInstaller applications have no sys.stdin. Read only the
+    # anonymous pipe passed by the launching desktop process.
+    import msvcrt
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.GetStdHandle.restype = wintypes.HANDLE
+    kernel.GetFileType.argtypes = [wintypes.HANDLE]
+    handle = kernel.GetStdHandle(-10)
+    if not handle or kernel.GetFileType(handle) != 3:
+        raise ValueError()
+    with os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb') as pipe:
+        raw = pipe.read(64001)
+    if not raw or len(raw) > 64000:
+        raise ValueError()
+    text = raw.decode('utf8')
+    from responder import invitation
+    invitation(text)
+    return text
+
+
 def main(check=False, float_test=False):
     global window
     if sys.argv[1:] == ['--responder-network-test']:
         from responder import check_network
         return 0 if check_network() else 6
-    if any(arg in ('--responder', '--responder-test', '--responder-network-test') for arg in sys.argv[1:]):
+    if any(arg in ('--responder', '--responder-test', '--responder-network-test', '--responder-invite', '--responder-resume') for arg in sys.argv[1:]):
         if len(sys.argv) != 2:
             return 2
         from responder_ui import launch, ProfileError
         try:
+            if sys.argv[1] == '--responder-invite':
+                return launch(invitation_text=_read_invite())
+            if sys.argv[1] == '--responder-resume':
+                from responder_ui import can_auto_restore
+                if not can_auto_restore():
+                    return 0
             return launch(test=sys.argv[1] == '--responder-test')
+        except ValueError:
+            return 2
         except (OSError, ProfileError) as exc:
             if sys.argv[1] != '--responder-test':
                 alert(str(exc) if isinstance(exc, ProfileError) else '请检查应答器档案目录和系统权限。')
@@ -886,7 +942,7 @@ def _chat_main(check, float_test, instance, login_mode=None):
         finally:
             window.destroy()
     try:
-        webview.start(verify if check else None, gui='edgechromium', private_mode=check, storage_path=str(HOME/'WebView'),
+        webview.start(verify if check else bridge._resume_reader, gui='edgechromium', private_mode=check, storage_path=str(HOME/'WebView'),
                       icon=str(BASE/'Link.ico'))
     finally:
         stop.set()

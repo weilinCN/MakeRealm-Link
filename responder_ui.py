@@ -15,10 +15,34 @@ def _fail(message):
     return {'ok': False, 'error': message}
 
 
+def _eligible(profile, stored):
+    g = stored['grant']
+    return (profile.auto_restore is True and stored['provider'] in LOCAL
+            and g.get('persistent') is True and g.get('responder') == 'runner'
+            and g.get('version') == VERSION and g.get('replyMode') in ('mention', 'self')
+            and g.get('paused') is False and g.get('revoking') is False)
+
+
+def can_auto_restore():
+    try:
+        profile = Profile()
+        if not profile.exists:
+            return False
+        profile.acquire()
+        try:
+            return _eligible(profile, profile.read())
+        finally:
+            profile.close()
+    except (OSError, ProfileError, KeyError, ValueError):
+        return False
+
+
 class Controls:
     """The seven public methods are the complete JS bridge in this isolated window."""
-    def __init__(self, profile):
+    def __init__(self, profile, invitation_text=''):
         self._profile = profile
+        self._invitation = invitation_text
+        self._first_open = True
         self._op = threading.Lock()
         self._state = threading.Lock()
         self._running = None
@@ -52,16 +76,28 @@ class Controls:
         return bool(self._running and self._running.running)
 
     def initial(self):
+        first, self._first_open = self._first_open, False
+        pending, self._invitation = self._invitation, ''
         setup = {'ok': True, 'providers': PROVIDERS, 'local': list(LOCAL), 'lengths': list(LENGTHS),
                  'version': VERSION, 'rules': RULES}
         if self._profile.exists:
             try:
                 stored = self._profile.read()
+                resume = first and not pending and _eligible(self._profile, stored)
                 g = stored.pop('grant')
                 setup['saved'] = dict(**stored, scope=scope(g), persistent=True, replyMode=g['replyMode'],
                                       paused=g['paused'], revoking=g['revoking'])
+                if self._profile.auto_restore:
+                    setup['saved']['autoRestore'] = True
+                if pending:
+                    setup['existingPair'] = True
+                if resume:
+                    setup['restored'] = self._begin(dict(action='restore', consent=True,
+                        replyMode=g['replyMode'], persistent=True), automatic=True)
             except (ProfileError, KeyError, ValueError, OSError):
                 setup['unreadable'] = True
+        elif pending and self.inspect_invite(pending)['ok']:
+            setup['invitationText'] = pending
         return setup
 
     def models(self, provider):
@@ -111,6 +147,9 @@ class Controls:
             return dict(self._status, ok=True, active=self._active())
 
     def begin(self, request):
+        return self._begin(request, automatic=False)
+
+    def _begin(self, request, automatic):
         if not isinstance(request, dict) or not self._op.acquire(blocking=False):
             return _fail('请稍候，正在核对授权。')
         try:
@@ -130,6 +169,8 @@ class Controls:
                     self._profile.probe()
             else:
                 config = self._profile.read()
+                if automatic and not _eligible(self._profile, config):
+                    return _fail('授权已改变，未自动恢复。')
                 info = grant = config.pop('grant')
                 if action == 'revoke':
                     grant['revoking'] = True
@@ -143,11 +184,16 @@ class Controls:
                                   key=request.get('key', ''))
             if self._closing:
                 return _fail('窗口正在关闭。')
+            if action != 'revoke' and not automatic and 'autoRestore' in request:
+                self._profile.auto_restore = (request['autoRestore'] is True and info['persistent']
+                                              and config['provider'] in LOCAL)
+                if grant:
+                    self._profile.write(grant, **config)
             with self._state:
                 self._status = dict(phase='connecting', message='正在核对授权。', count=0, scope=scope(info),
                                     persistent=info['persistent'], paired=False, model=config['model'],
                                     provider=config['provider'], paused=info.get('paused', False),
-                                    revoking=action == 'revoke')
+                                    revoking=action == 'revoke', autoRestore=self._profile.auto_restore)
                 self._running = runner
                 if grant:
                     runner.restore(grant)
@@ -196,14 +242,14 @@ def document():
     return source
 
 
-def launch(test=False):
+def launch(test=False, invitation_text=''):
     import webview
     import window_frame
     window_frame.dpi_aware()
 
     with tempfile.TemporaryDirectory(prefix='LinkRunner-', ignore_cleanup_errors=True) as folder:
         profile = Profile(root=Path(folder) / 'profile' if test else None).acquire()
-        controls = Controls(profile)
+        controls = Controls(profile, invitation_text)
         passed = threading.Event()
         try:
             html = document()
