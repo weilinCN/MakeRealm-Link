@@ -16,7 +16,7 @@ window.Thread=(()=>{
   track.setAttribute('aria-hidden','true');tip.setAttribute('aria-hidden','true');tip.hidden=true;
   meta.append(who,when);tip.append(meta,snippet);rail.append(track,tip);log.after(rail);
   let rows=[],marks=[],selected=-1,current=-1,session='',frame=0,dirty=false;
-  const available=()=>wide.matches&&!document.hidden&&me&&active&&!room.hidden&&!dock.hidden
+  const available=()=>wide.matches&&!LinkWindow.attached()&&!document.hidden&&me&&active&&!room.hidden&&!dock.hidden
    &&$('#gate').hidden&&$('#lookup').hidden&&$('#locked').hidden;
   const key=()=>me?.id+'/'+active?.id+'/'+epoch;
   const valid=()=>!rail.hidden&&available()&&session===key();
@@ -183,7 +183,7 @@ window.Thread=(()=>{
   for(const node of [room,log,list,dock,room.querySelector('header')])sizes.observe(node);
   wide.addEventListener('change',refresh);
   document.addEventListener('visibilitychange',refresh);
-  window.addEventListener('pagehide',clear);window.addEventListener('pageshow',refresh);
+  window.addEventListener('link-surface',refresh);window.addEventListener('pagehide',clear);window.addEventListener('pageshow',refresh);
   refresh()
  }
  return {init}

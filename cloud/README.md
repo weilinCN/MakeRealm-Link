@@ -1,4 +1,6 @@
-# MakeRealm Link cloud 2.10
+# MakeRealm Link cloud 2.11
+
+Version 2.11 bundles `popout.js` and `popout.css` for Document Picture-in-Picture and `/?window=chat`. No database changes are required from 2.10. Keep the same-origin styles available to the window. Test both window modes on a secure origin.
 
 Version 2.10 adds the private project index, signed-in public discussions, opt-in group applications and protocol confirmation. Bundle the complete web directory and include `hub.ts` and `access.ts`. Public means signed-in users of this deployment. Do not cache responses across accounts.
 
@@ -40,7 +42,7 @@ On 2.9 apply the final two migrations. On 2.7 or 2.8 also apply the 2.9 migratio
 
 ## Deployment checks
 
-1. Verify that `/api/health` reports version `2.10` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
+1. Verify that `/api/health` reports version `2.11` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
 2. Check the gallery image, chat view and the three-step tour. Users can preview the tour before login and replay it in Settings. On first entry, it opens automatically if the account has no rooms and the user did not follow an invitation. Skipping or completing it sets a per-account flag in browser storage.
 3. Save a display name of up to 24 characters and a photo through the profile editor. `POST /api/profile` accepts a JSON body up to 48 KiB. Photos are cropped locally to 128 × 128 pixels and limited to 32 KiB of JPEG data. Keep `blob:` and `data:` in the image policy. Keep authenticated portrait responses out of shared caches.
 4. Check that the owner and a current member of a shared room can view the portrait. A signed-in account with no shared room should receive a 404 for that portrait URL. Display names and avatars are visible to the server even in encrypted rooms.

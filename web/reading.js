@@ -27,7 +27,7 @@ window.LinkReading=(()=>{
  }
  function restore(a){
   if(!a||a.room!==active?.id||a.term!==search.value||!visible())return false;
-  const node=a.id&&document.getElementById('msg-'+a.id);
+  const node=a.id&&LinkWindow.doc().getElementById('msg-'+a.id);
   if(a.end)timeline.scrollTop=timeline.scrollHeight;
   else if(a.top===0)timeline.scrollTop=0;
   else if(node){

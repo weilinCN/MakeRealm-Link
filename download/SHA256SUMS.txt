@@ -1,1 +1,2 @@
 febb35f2099dcf6783028f8344b2691a2627d9ca5350ebb87831209ae4cf43f5  MakeRealmLink-Setup.exe
+11e25aec156f47ee555401da33ac9fa9c088db28674caea798415ff6dff03202  MakeRealmLink-Extension.zip

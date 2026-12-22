@@ -1,0 +1,180 @@
+/* Browser windows have their own title bar and minimum size. Do not
+   change the in-page frame, or the native Windows frame and its mask. */
+#pipReturn{display:none}
+:root[data-pip-source] body{
+ min-height:100dvh;display:grid;place-items:center;overflow:auto;isolation:isolate;
+ background:linear-gradient(155deg,#14244342,#0b132126),var(--realm-art,url('/prism.webp')) center / cover no-repeat #263755
+}
+:root[data-pip-source] body::before{
+ content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+ backdrop-filter:blur(13px) saturate(.93);background:linear-gradient(150deg,#cbdfff16,#10234819)
+}
+:root[data-pip-source] body>#pipReturn{
+ width:min(406px,calc(100vw - 32px));padding:clamp(22px,4.5vmin,42px) clamp(18px,4vmin,36px);
+ display:grid;justify-items:center;gap:12px;text-align:center;color:var(--fl-ink);
+ background:var(--pane),var(--fl-milk);box-shadow:var(--lift);border-radius:31px;
+ backdrop-filter:blur(32px) saturate(1.32);overflow:hidden;isolation:isolate
+}
+#pipReturn .pr-motif{
+ width:clamp(58px,13vmin,81px);aspect-ratio:1;margin:0 0 8px;display:grid;place-items:center;
+ border-radius:34%;position:relative;color:#fff;
+ background:linear-gradient(145deg,#fff6,transparent 57%),var(--realm-art,url('/prism.webp')) 44% 59%/220% auto #546787;
+ box-shadow:var(--lens),inset 0 1px 2px #fff,0 9px 21px -9px #2b47716b
+}
+#pipReturn .pr-motif svg{width:62%;height:auto;filter:drop-shadow(0 1px 3px #17254c45)}
+#pipReturn h1{font-size:clamp(1.26rem,4.6vw,1.62rem);line-height:1.37;letter-spacing:-.024em;text-wrap:balance}
+#pipReturn p{font-size:.93rem;max-width:21em;color:var(--fl-soft);line-height:1.72;text-wrap:pretty}
+#pipReturn #pipBack{
+ min-height:46px;min-width:min(172px,100%);margin-top:10px;padding:11px 24px;border-radius:25px;
+ background:var(--fl-ink);color:var(--fl-badge);font-size:.935rem;font-weight:580;
+ box-shadow:inset 0 1px 2px #ffffff54,0 4px 12px #18253b14
+}
+#pipReturn #pipBack:enabled:hover{background:var(--fl-soft)}
+
+/* A single sheet of glass to the edges of the browser content area. */
+:root[data-link-pip]{
+ --fl-gap:0px;--fl-x:0px;--fl-y:0px;--fl-bar:43px;
+ --fl-width:100vw;--fl-height:100dvh;--fl-radius:0px;--fl-shadow:0 0 #0000
+}
+:root[data-link-pip] body{margin:0;overflow:hidden;background:var(--realm-art,url('/prism.webp')) 49% 60%/cover #263755}
+:root[data-link-pip][data-float=open] #floatFrame{
+ inset:0;width:100vw;height:100dvh;border-radius:0;box-shadow:none
+}
+:root[data-link-pip][data-float=open] #floatFrame::after{box-shadow:inset 0 1px var(--fl-edge)}
+:root[data-link-pip][data-float=open] #floatFrame main{
+ width:100vw;height:calc(100dvh - var(--fl-bar));top:var(--fl-bar)
+}
+:root[data-link-pip][data-float=open] #floatFrame #floatBar{
+ padding-inline:14px 7px;gap:2px;border-radius:0;
+ background:linear-gradient(145deg,var(--fl-action),transparent 70%);box-shadow:inset 0 -1px var(--hairline)
+}
+:root[data-link-pip] #floatBar .fl-halo{width:23px}
+:root[data-link-pip] #floatBar .fl-brand{font-size:.875rem;text-overflow:ellipsis}
+:root[data-link-pip] #floatBar .fl-control:hover{background:var(--control)}
+:root[data-link-pip] #room header{height:58px;min-height:0}
+:root[data-link-pip] #room #dock{padding:5px 10px max(9px,env(safe-area-inset-bottom))}
+:root[data-link-pip] #room #composer .controls #draft{max-height:min(18dvh,108px)}
+:root[data-link-pip] #toast{max-width:calc(100vw - 26px);white-space:normal;overflow-wrap:anywhere}
+
+/* The browser may clamp resizeTo, or decline to resize on a timed alert.
+   Keep the capsule compact, centred and legible at the actual viewport. */
+:root[data-link-pip]:is([data-float=mini],[data-float=alert]) body::before{
+ content:'';position:fixed;inset:0;background:linear-gradient(130deg,#2e375432,#1023392b);
+ backdrop-filter:blur(16px) saturate(.92);pointer-events:none
+}
+:root[data-link-pip]:is([data-float=mini],[data-float=alert]) #floatFrame{
+ inset:0;margin:auto;width:min(100vw,var(--fl-mini-w) + 20px);
+ height:min(100dvh,var(--fl-mini-h));border-radius:50vh;
+ box-shadow:0 10px 28px -9px #111f4442
+}
+:root[data-link-pip][data-float=alert] #floatFrame{border-radius:min(22px,20vmin);width:min(100vw,338px)}
+:root[data-link-pip]:is([data-float=mini],[data-float=alert]) #floatFrame #floatCapsule{height:100%}
+:root[data-link-pip] #floatFrame #floatExpand{gap:9px;padding-left:13px;overflow:hidden}
+:root[data-link-pip] #floatExpand .fl-count{margin-right:2px;padding-inline:5px;flex:none}
+:root[data-link-pip][data-float=mini] #floatExpand .fl-brand{font-size:.9rem;letter-spacing:-.042em}
+:root[data-link-pip][data-float=alert] #floatExpand .fl-halo{width:32px}
+@media(max-width:315px){
+ :root:is([data-link-pip],[data-chat-window]) #room #composer .controls #ai{
+  font-size:0;gap:0;padding-inline:6px;margin-left:6px
+ }
+ :root:is([data-link-pip],[data-chat-window]) #room #composer .controls button{
+  width:38px;height:38px;min-width:36px;min-height:36px;padding-inline:6px
+ }
+}
+@media(max-width:251px){
+ :root[data-link-pip] #floatBar .fl-brand{font-size:0}
+ :root[data-link-pip] #floatBar .fl-brand b{font-size:.9rem}
+ :root[data-link-pip] #floatFrame #floatExpand{padding-left:9px;gap:6px}
+ :root[data-link-pip][data-float=mini] #floatFrame #floatExpand .fl-halo{width:24px}
+ :root[data-link-pip][data-float=mini] #floatFrame #floatExpand:has(.fl-count:not([hidden])) .fl-brand{font-size:0}
+ :root[data-link-pip][data-float=mini] #floatFrame #floatExpand .fl-brand b{font-size:.94rem}
+ :root[data-link-pip][data-float=alert] #floatExpand .fl-halo{display:none}
+ :root[data-link-pip] #floatCapsule{padding-right:6px}
+}
+@media(max-width:205px){
+ :root[data-link-pip][data-float=mini] #floatFrame #floatExpand .fl-brand{font-size:0}
+}
+@media(max-height:70px){
+ :root[data-link-pip][data-float=alert] .fl-lines span{margin-top:0}
+ :root[data-link-pip][data-float=alert] .fl-lines strong{font-size:.86rem}
+}
+
+/* Regular extension windows keep the chat rail, with one-click access to PiP. */
+:root[data-chat-window]:not([data-float]) #room header .actions #floatQuick,
+:root[data-chat-window]:not([data-float]) aside footer #floatHome{display:flex;color:var(--highlight)}
+@media(max-width:680px){
+ :root[data-chat-window]:not([data-float]) #room header{padding-inline:9px;gap:6px;height:62px}
+ :root[data-chat-window]:not([data-float]) #room header .actions{gap:0;padding:1px}
+ :root[data-chat-window]:not([data-float]) #room header .actions button{width:39px;height:40px;padding:9px}
+ :root[data-chat-window]:not([data-float]) aside header{height:65px}
+ :root[data-chat-window]:not([data-float]) aside footer{margin-inline:12px;padding:10px 1px}
+ :root[data-chat-window]:not([data-float]) #room #dock{padding:6px 10px max(9px,env(safe-area-inset-bottom))}
+}
+:root:is([data-chat-window],[data-link-pip]) dialog{
+ max-height:calc(100dvh - 16px);max-width:calc(100vw - 14px);
+ overscroll-behavior:contain;scrollbar-width:thin
+}
+@media(max-height:570px){
+ :root[data-link-pip]{--fl-bar:39px}
+ :root[data-link-pip] #floatBar .fl-control{height:35px;width:35px}
+ :root:is([data-chat-window],[data-link-pip]) #room header{height:52px}
+ :root:is([data-chat-window],[data-link-pip]) #room #timeline{padding-block:9px}
+ :root:is([data-chat-window],[data-link-pip]) dialog>header{padding-block:7px}
+ :root:is([data-chat-window],[data-link-pip]) aside footer{padding-block:6px}
+}
+
+/* Platform choice is separate from the three visual preview states. */
+#floatEditor .fl-platforms{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
+}
+#floatEditor .fl-platforms button{
+ min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 6px;
+ grid-template-rows:auto 1fr;justify-items:start;align-items:start;text-align:left;
+ border-radius:17px;padding:12px 13px;color:var(--fg);background:var(--chip);
+ box-shadow:inset 0 0 0 1px var(--hairline)
+}
+#floatEditor .fl-platforms button[aria-pressed=true]{
+ color:var(--fl-ink);background:var(--fl-dew),var(--fl-milk);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fl-ink) 42%,transparent),var(--lens)
+}
+#floatEditor .fl-platforms button::after{
+ grid-area:1/2;content:'';align-self:center;width:14px;height:14px;box-sizing:border-box;
+ border-radius:50%;box-shadow:inset 0 0 0 1px var(--muted);transition:box-shadow .18s var(--ease)
+}
+#floatEditor .fl-platforms button[aria-pressed=true]::after{background:var(--fl-badge);box-shadow:inset 0 0 0 4px var(--fl-ink)}
+#floatEditor .fl-platforms b{font-size:.9rem;line-height:1.5;font-weight:605}
+#floatEditor .fl-platforms small{
+ grid-column:1/-1;white-space:normal;overflow-wrap:anywhere;overflow:visible;
+ font-size:.79rem;line-height:1.48;font-weight:420;color:var(--dim)
+}
+#floatEditor .fl-platforms [aria-pressed=true] small{color:var(--fl-soft)}
+#floatEditor .fl-launchNote{font-size:.815rem;line-height:1.58;color:var(--dim);padding-inline:2px;overflow-wrap:anywhere}
+#floatEditor:has(.fl-platforms) .fl-actions button{padding-inline:9px;line-height:1.42}
+#floatEditor:has(.fl-platforms) #floatSave{flex:0 0 32%}
+@media(max-height:739px){
+ dialog:has(.fl-platforms:not([hidden])){scroll-padding-block:68px 76px}
+ #floatEditor:has(.fl-platforms:not([hidden])):has(.fl-preview:not([hidden])) .fl-actions{
+  position:sticky;bottom:7px;z-index:1;border-radius:28px;padding:4px;gap:5px;
+  background:var(--pane),var(--fl-milk);box-shadow:var(--lens),0 -4px 19px #10193411;
+  backdrop-filter:blur(22px) saturate(1.15)
+ }
+}
+@media(max-width:380px),(max-height:580px){
+ #floatEditor .fl-platforms{gap:6px}
+ #floatEditor .fl-platforms button{padding:9px;gap:3px;border-radius:14px}
+ #floatEditor .fl-platforms b{font-size:.82rem}
+ #floatEditor .fl-platforms small,#floatEditor .fl-launchNote{font-size:.76rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.still) #pipReturn{animation:pip-source-in .36s var(--ease)}
+ :root:not(.still) #pipReturn .pr-motif{animation:pip-motif-in .5s var(--ease)}
+ @keyframes pip-source-in{from{opacity:.36;transform:translateY(9px) scale(.988)}}
+ @keyframes pip-motif-in{from{opacity:.26;transform:translate(6px,7px) scale(.85)}}
+}
+@media(prefers-reduced-motion:reduce){
+ #floatEditor .fl-platforms button::after{transition:none}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ :root[data-pip-source] body>#pipReturn{background:var(--canvas)}
+ #floatEditor .fl-platforms button[aria-pressed=true]{outline:2px solid var(--fg);outline-offset:-2px}
+}

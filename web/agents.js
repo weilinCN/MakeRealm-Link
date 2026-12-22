@@ -346,15 +346,15 @@ window.LinkAgents=(()=>{
  async function publicDraft(roomId,agentId,prompt){
   const current=scope(),uid=me?.id,host=dlg.open?panel.firstElementChild:null;
   let stale=false;
-  const activeHere=()=>!stale&&current()&&!document.hidden&&!active&&rooms.some(r=>r.id===roomId)&&(!host||dlg.open&&host.isConnected);
-  const changed=()=>{if(document.hidden)stale=true};
+  const activeHere=()=>!stale&&current()&&!LinkWindow.doc().hidden&&!active&&rooms.some(r=>r.id===roomId)&&(!host||dlg.open&&host.isConnected);
+  const changed=()=>{if(LinkWindow.doc().hidden)stale=true};
   if(!activeHere()||!Number.isSafeInteger(agentId)||typeof prompt!=='string'||!prompt.trim())return '';
   async function identify(){
    const roster=await api('rooms/'+roomId+'/agents');
    if(!activeHere())return;
    if(['mention','context'].includes(roster.policy))return roster.agents.find(a=>a.id===agentId&&a.owner===uid&&a.mineHere&&Object.hasOwn(services,a.provider))
   }
-  document.addEventListener('visibilitychange',changed);
+  LinkWindow.on('visibilitychange',changed);
   try{
    const agent=await identify();
    if(!activeHere())return '';
@@ -366,7 +366,7 @@ window.LinkAgents=(()=>{
    if(!activeHere())return '';
    if(!next||next.provider!==agent.provider||next.name!==agent.name)throw Error('助理身份或群权限已更改。');
    return result
-  }finally{document.removeEventListener('visibilitychange',changed)}
+  }finally{LinkWindow.off('visibilitychange',changed)}
  }
  async function invoke(a,prompt,roomId,activeHere){
   if(!activeHere())return '';

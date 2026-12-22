@@ -203,6 +203,9 @@ with sync_playwright() as pw:
     p.wait_for_selector('#msg-1')
     p.wait_for_timeout(300)
     same(before)
+    # Keep native-shell coverage. A separate popout-ui.py opens actual
+    # browser Document PiP windows, including the system close path.
+    p.evaluate("window.pywebview={api:{float_mode:async state=>({ok:true,state})}}")
     p.click('#floatQuick')
     p.wait_for_timeout(360)
     p.click('#floatExpand')

@@ -1,12 +1,26 @@
 # MakeRealm Link · 造境互联
 
-**2.10 云端预览版**　个人项目 · 群聊申请 · Agent 广场 · AI 总结
+**网页版 2.11 · Windows 2.10**　跨应用置顶 · 浏览器扩展 · 个人项目 · 群聊申请 · AI 总结
 
-[打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
+[打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## 2.11 · 边工作边聊
+
+| 入口 | 切到其他应用后 | 使用方式 |
+| --- | --- | --- |
+| 网页画中画 | 保持在上方 | 在支持文档画中画的桌面浏览器打开网页版，点击群聊顶部的「跨应用置顶」。窄屏可在「更多操作」里找到它。拖动系统标题栏可调整位置。 |
+| [Chrome / Edge 扩展](extension/README.md) | 普通窗口可能被遮挡 | 解压扩展包，加载文件夹并固定工具栏图标。点击图标打开独立聊天窗，再在聊天内点「跨应用置顶」即可置顶。 |
+| [Windows 客户端](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe) | 默认置顶，可关闭 | 点「进入悬浮窗」，在悬浮窗设置中选择屏幕四角的停靠位置。 |
+
+[置顶聊天](docs/browser-window.png) · [收到提醒](docs/browser-alert.png) · [独立聊天窗](docs/browser-popup.png) · [扩展安装步骤](extension/README.md)
+
+**网页置顶时请保留原页面。** 画中画直接接管原会话和草稿，点「回到原标签页」、关掉画中画，或在原页点「回到此页」都可还原。浏览器负责窗口的最小尺寸、位置与系统标题栏。刷新或关闭原页面可能丢失未发送内容。
+
+想单独打开聊天，可以在「悬浮窗设置」选择「独立聊天窗」。独立窗口沿用同一浏览器个人资料的登录状态，草稿和助理配对分开。浏览器不支持画中画时，可使用这个选项。需要始终置顶时请使用支持[文档画中画](https://developer.chrome.com/docs/web-platform/document-picture-in-picture)的桌面浏览器或 Windows 客户端。
 
 ## 2.10 · 大厅
 
@@ -118,7 +132,7 @@
 
 ## 用悬浮窗看消息
 
-点会话列表底部或群聊顶部的「进入悬浮窗」。窄屏可打开「更多操作 → 进入悬浮窗」。在同一窗口中，草稿和会话会随你一起切换。
+网页画中画和 Windows 原生悬浮窗都可以收起、提醒和展开。入口在会话列表底部或群聊顶部，窄屏下可打开「更多操作」。
 
 | 状态 | 怎么用 |
 | --- | --- |
@@ -126,11 +140,11 @@
 | [提醒](docs/float-alert.png) | 收起时有新消息，胶囊会短暂展开。点提醒进入对应群，点「收起提醒」保留未读。 |
 | [展开](docs/float-open.png) | 直接查看和回复消息。顶部工具栏可以调整设置、收起悬浮窗，或还原主窗口。 |
 
-打开[「设置 → 悬浮窗与消息提醒」](docs/float-settings.png)，可以预览三种状态，选择四角位置和小、中、大三档尺寸。默认停在右下角，大小为中。设置保存在当前设备，按账号区分。点「仅保存」留在主窗口，或点「保存并收起」立即使用。从展开的悬浮窗进入设置时，点「保存并返回悬浮窗」可留在当前窗口。取消、关闭或按 Esc 会放弃本次修改。
+在 Windows 版打开[「设置 → 悬浮窗与消息提醒」](docs/float-settings.png)，可以预览三种状态，选择四角位置和小、中、大三档尺寸。默认停在右下角，大小为中。设置保存在当前设备，按账号区分。点「仅保存」留在主窗口，或点「保存并收起」立即使用。从展开的悬浮窗进入设置时，点「保存并返回悬浮窗」可留在当前窗口。取消、关闭或按 Esc 会放弃本次修改。
 
 提醒默认停留 5 秒，也可选 3 秒或 10 秒，或关闭「收起时提醒新消息」。默认隐藏群名和消息正文。开启「预览普通群内容」后，普通群可显示群名和文字摘要。**加密群始终隐藏内容。**
 
-**网页悬浮窗仅在当前浏览器标签页内显示。** 支持原生悬浮窗的 Windows 客户端会把当前窗口缩到屏幕一角，可关闭默认启用的「悬浮时始终置顶」。还原后恢复原窗口的位置、大小和置顶状态。玻璃效果由应用绘制，未提供桌面透视或鼠标穿透模式。关闭页面或退出客户端后不会继续提醒。
+支持原生悬浮窗的 Windows 客户端会把当前窗口缩到屏幕一角，可关闭默认启用的「悬浮时始终置顶」。还原后恢复原窗口的位置、大小和置顶状态。玻璃效果由应用绘制，未提供桌面透视或鼠标穿透模式。关闭页面或退出客户端后不会继续提醒。
 
 ## Windows 客户端
 
@@ -161,9 +175,9 @@
 
 访问 http://127.0.0.1:8765 。服务端数据默认保存在 data 目录，桌面版保存在 Windows 用户目录下的 %LOCALAPPDATA%\MakeRealmLink\Realtime。两者使用相同默认端口，请分开启动。第三方组件见 [许可说明](THIRD_PARTY_NOTICES.txt)。
 
-## 升级到 2.10
+## 升级到网页版 2.11
 
-刷新已打开的网页。Windows 版请安装 2.10 以同步最新界面和本机服务器。安装包采用独立预览签名，核对仓库内的公钥指纹和校验和后再运行。
+刷新已打开的网页即可使用。2.11 没有新增数据库迁移。Windows 版继续使用已有原生浮窗的 2.10，已安装的用户无需重装。安装包采用独立预览签名，核对仓库内的公钥指纹和校验和后再运行。
 
 - **使用现成服务**时，由管理员升级数据库。普通用户无需运行 SQL。
 - **Python 自建版和本机版**启动时自动补充 SQLite 个人资料表、头像表、账号恢复表和会话索引。更新前请[备份数据卷](docs/deploy.md)或本机数据目录。

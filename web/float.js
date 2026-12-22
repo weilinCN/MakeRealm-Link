@@ -3,7 +3,7 @@
 // stay in the chat application. Never send message data to the window bridge.
 window.FloatLink=(()=>{
  const root=document.documentElement;
- const defaults={corner:'br',size:'medium',pin:true,alerts:true,detail:false,seconds:5,motion:true};
+ const defaults={surface:'pin',corner:'br',size:'medium',pin:true,alerts:true,detail:false,seconds:5,motion:true};
  const key=id=>'mrl-float-v1:'+id;
  const native=()=>typeof desktop()?.float_mode==='function';
  const ready=()=>!!me&&$('#gate').hidden&&!$('main').hidden&&!$('main').inert;
@@ -18,10 +18,10 @@ window.FloatLink=(()=>{
   let stored;
   try{stored=JSON.parse(localStorage.getItem(key(id)))}catch{}
   for(const [k,v] of Object.entries(out)){
-   const choices={corner:['tl','tr','bl','br'],size:['small','medium','large'],seconds:[3,5,10]}[k];
+   const choices={surface:['pin','window'],corner:['tl','tr','bl','br'],size:['small','medium','large'],seconds:[3,5,10]}[k];
    if(choices?choices.includes(stored?.[k]):typeof stored?.[k]===typeof v)out[k]=stored[k]
   }
-  owner=id;config=out;return out
+  owner=id;config=out;LinkWindow.labels(native(),config.surface);return out
  }
  const icons={
   restore:'M15 4h5v5m0-5-6 6M4 15v5h5m-5 0 6-6M4 9V4h5m6 16h5v-5',
@@ -168,14 +168,15 @@ window.FloatLink=(()=>{
   const finish=()=>{if(flight===jobs)stopFlight()};
   Promise.allSettled(jobs.map(job=>job.finished)).then(finish)
  }
- function change(next,instant=false){
+ function change(next,instant=false,initial=null){
   if(next!=='full'&&(!ready()||dlg.open))return Promise.resolve(false);
   const prev=state,rev=++serial;
   if(next!=='full')preferences(me.id);
   const useDesktop=next==='full'?root.hasAttribute('data-float-native'):native();
-  const glide=!instant&&ready()&&!reduced()&&LinkMotion.enabled();
+  const pip=LinkWindow.attached();
+  const glide=!pip&&!instant&&ready()&&!reduced()&&LinkMotion.enabled();
   const from=glide?bounds():null;
-  if(!collapsed(prev)&&ready()&&!instant)parked=settle?.anchor||capture();
+  if(!collapsed(prev)&&ready()&&!instant)parked=initial||settle?.anchor||capture();
   finishResize();stopFlight();returnPoint=null;
   if(next!=='alert')clearAlert();
   frame.classList.add('fl-layout');
@@ -185,6 +186,7 @@ window.FloatLink=(()=>{
    // measurement, rather than animating from the compact 100% sidebar.
    if(glide&&!useDesktop)frame.classList.add('fl-moving');
    for(const name of ['float','floatCorner','floatSize','floatNative','floatStill'])delete root.dataset[name];
+   if(pip)LinkWindow.release();
    badge.hidden=true;badge.textContent='';expand.setAttribute('aria-label','展开聊天');
    if(focusWas&&ready()&&active)setFocusView(true);
    focusWas=false
@@ -196,9 +198,10 @@ window.FloatLink=(()=>{
    root.dataset.float=next;root.dataset.floatCorner=config.corner;root.dataset.floatSize=config.size;
    root.toggleAttribute('data-float-native',useDesktop);
    root.toggleAttribute('data-float-still',reduced());
+   if(pip)LinkWindow.adjust(next,config.size);
    if(next==='mini'||next==='alert'){
     $('#toast').hidden=true;
-    if(prev==='full'||prev==='open')for(const video of document.querySelectorAll('main video'))video.pause();
+    if(prev==='full'||prev==='open')for(const video of LinkWindow.doc().querySelectorAll('main video'))video.pause();
     refresh()
    }
   }
@@ -208,7 +211,7 @@ window.FloatLink=(()=>{
   if(glide)morph(from,prev,next,useDesktop);
   if(!collapsed(next)&&!instant){
    restore(parked);
-   if(useDesktop){
+   if(useDesktop||pip){
     // Client dimensions settle asynchronously, after the native acknowledgement.
     settle={anchor:parked,timer:setTimeout(()=>finishResize(true),500)}
    }
@@ -219,6 +222,7 @@ window.FloatLink=(()=>{
   return bridge(next,rev,useDesktop,glide)
  }
  function reset(){
+  LinkWindow.cancel();
   clearAlert();finishResize();stopFlight();parked=returnPoint=null;countMotion?.cancel();
   if(state!=='full')change('full',true);
   owner=null;config={...defaults}
@@ -234,8 +238,23 @@ window.FloatLink=(()=>{
    else jumpUnread()
   }catch(e){if(ready()&&owner===me.id)toast(e)}
  }
+ function launch(){
+  if(!ready()||dlg.open||state!=='full')return;
+  const session=agentSession,uid=me.id;
+  preferences(uid);
+  if(native())return change('mini');
+  if(!LinkWindow.canPin()||config.surface==='window'&&!LinkWindow.standalone){
+   if(LinkWindow.standalone)return settings();
+   return LinkWindow.popup(config.size)
+  }
+  const valid=()=>session===agentSession&&ready()&&me.id===uid&&!dlg.open&&state==='full';
+  return LinkWindow.launch(config.size,valid,capture,anchor=>change('open',false,anchor),()=>{
+   if(LinkWindow.attached())change('full')
+  })
+ }
  function toggle(){
   if(!ready()||dlg.open)return;
+  if(state==='full')return launch();
   if(state==='mini'||state==='alert')open();
   else change('mini')
  }
@@ -275,16 +294,19 @@ window.FloatLink=(()=>{
   frame=el('div');frame.id='floatFrame';
   carrier=halo();carrier.id='floatMark';
   const main=$('main');main.before(frame);frame.append(capsule,bar,main,carrier);
+  LinkWindow.labels(native(),config.surface);
+  window.addEventListener('pywebviewready',()=>LinkWindow.labels(native(),config.surface));
+  window.addEventListener('link-resize',resized);
   window.addEventListener('resize',()=>{resized();if(frame.classList.contains('fl-moving'))stopFlight()});
   for(const event of ['wheel','pointerdown','input','keydown'])
    main.addEventListener(event,moved,{capture:true,passive:true});
   new MutationObserver(refresh).observe($('nav'),{childList:true});
   const watch=new MutationObserver(()=>{if(state!=='full'&&!ready())reset()});
   for(const n of [$('#gate'),$('main')])watch.observe(n,{attributes:true,attributeFilter:['hidden','inert']});
-  document.addEventListener('click',e=>{
+  LinkWindow.on('click',e=>{
    if(state!=='full'&&e.target.closest('#guideReplay'))change('full')
   },true);
-  document.addEventListener('keydown',e=>{
+  LinkWindow.on('keydown',e=>{
    if(state==='full'||dlg.open||e.isComposing)return;
    if(e.key==='Escape'&&(state!=='open'||$('#lookup').hidden)&&!e.repeat){
     e.preventDefault();e.stopImmediatePropagation();change(state==='mini'?'full':'mini')
@@ -309,11 +331,24 @@ window.FloatLink=(()=>{
   const reminder=el('div','','fl-subset');
   const location=el('div','','fl-positions');location.setAttribute('role','group');location.setAttribute('aria-label','停靠位置');
   const palette=el('div','','fl-choices');
-  let example=previous==='open'?'open':'mini';
+  const browser=!hasBridge,canPin=LinkWindow.canPin(),external=LinkWindow.attached()||LinkWindow.standalone;
+  if(browser&&(!canPin||external))options.surface=canPin?'pin':'window';
+  let example=previous==='open'||browser&&previous==='full'?'open':'mini';
   function render(){
    preview.dataset.view=example;preview.dataset.size=options.size;preview.dataset.corner=options.corner;
    preview.classList.toggle('quiet',!options.motion||LinkMotion.reduced);
-   reminder.hidden=!options.alerts;
+   const separate=browser&&options.surface==='window';
+   reminder.hidden=!options.alerts||separate;
+   if(browser){
+    preview.hidden=previews.hidden=separate;
+    for(const n of palette.querySelectorAll('button[role=switch]'))n.hidden=separate;
+    note.textContent=separate?(external?'这是独立聊天窗，当前浏览器不支持跨应用置顶。':'独立窗口可单独移动和关闭，不会一直置顶。它沿用登录，草稿和配对仍留在原页面。'):
+     '浏览器画中画会跨应用置顶。可拖动系统标题栏，保留原标签页，关闭后自动归还聊天。加密群提醒始终隐藏正文。';
+    if(previous==='full'){
+     apply.textContent=separate?(external?'保存':'打开独立窗口'):'打开置顶窗';
+     saveOnly.hidden=separate&&external
+    }
+   }
    sample.lastChild.textContent=options.detail?'周六去看日出吗？':'收到新消息';
    for(const b of sheet.querySelectorAll('[data-option]')){
     const v=b.dataset.option==='example'?example:options[b.dataset.option];
@@ -344,27 +379,45 @@ window.FloatLink=(()=>{
   }
   segmented('停靠位置','corner',[['tl','左上'],['tr','右上'],['bl','左下'],['br','右下']],location);
   const choice=segmented('悬浮窗大小','size',[['small','小'],['medium','中'],['large','大']]);
-  palette.append(field('位置',location),field('大小',choice));
+  if(hasBridge)palette.append(field('位置',location));
+  palette.append(field('大小',choice));
   if(hasBridge)palette.append(check('悬浮时始终置顶','pin'));
   palette.append(check('收起时提醒新消息','alerts'));
   reminder.append(check('预览普通群内容','detail'),field('停留时间',segmented('停留时间','seconds',[[3,'3 秒'],[5,'5 秒'],[10,'10 秒']])));
   palette.append(reminder,check(LinkMotion.reduced?'动效已跟随减少动态效果':'切换动效','motion',LinkMotion.reduced));
-  const note=el('p',hasBridge?'加密群始终隐藏内容。':desktop()?.pin?'当前客户端使用窗口内悬浮，可在设置中单独切换置顶。加密群始终隐藏内容。':'网页悬浮窗只在当前标签页内显示。加密群始终隐藏内容。','fl-note');
+  const platforms=el('div','','fl-platforms');
+  platforms.setAttribute('role','group');platforms.setAttribute('aria-label','窗口类型');
+  platforms.hidden=hasBridge||external;
+  for(const [value,label,detail] of [['pin','跨应用置顶',canPin?'画中画 · 共用草稿':'当前浏览器不支持'],['window','独立聊天窗','可单独关闭 · 不置顶']]){
+   const b=button('',()=>{options.surface=value;render()},'floatType-'+value,'');
+   b.append(el('b',label),el('small',detail));b.dataset.option='surface';b.dataset.value=value;
+   b.disabled=value==='pin'&&!canPin;platforms.append(b)
+  }
+  const note=el('p','加密群始终隐藏内容。',hasBridge?'fl-note':'fl-note fl-launchNote');
   function save(destination){
    if(!ready()||me.id!==id||!sheet.isConnected)return;
    config=options;owner=id;
    let failed=false;
    try{localStorage.setItem(key(id),JSON.stringify(options))}catch{failed=true}
    dlg.close();
-   if(destination!=='full')change(destination);
+   if(destination==='launch')launch();
+   else if(destination!=='full')change(destination);
+   if(browser)LinkWindow.labels(false,config.surface);
    if(failed)toast('浏览器未允许保存，仅本次生效。')
   }
   const actions=el('div','','fl-actions');
-  if(previous==='full')actions.append(button('仅保存',()=>save('full'),'floatSave','secondary'));
+  const saveOnly=button('仅保存',()=>save('full'),'floatSave','secondary');
+  if(previous==='full')actions.append(saveOnly);
   else actions.append(button('取消',()=>dlg.close(),'floatCancel','secondary'));
-  actions.append(button(previous==='full'?'保存并收起':'保存并返回悬浮窗',()=>save(previous==='full'?'mini':previous),'floatApply','primary'));
-  sheet.append(preview,segmented('预览效果','example',[['mini','收起'],['open','展开'],['alert','提醒']]),palette,note,actions);
+  const apply=button(previous==='full'?'保存并收起':'保存并返回悬浮窗',()=>{
+   const dest=previous!=='full'?previous:hasBridge?'mini':external&&!canPin?'full':'launch';
+   save(dest)
+  },'floatApply','primary');
+  actions.append(apply);
+  const previews=segmented('预览效果','example',[['mini','收起'],['open','展开'],['alert','提醒']]);
+  if(browser)sheet.append(platforms);
+  sheet.append(preview,previews,palette,note,actions);
   render();modal('悬浮窗',sheet);dlg.scrollTop=0
  }
- return {init,reset,toggle,settings,notify}
+ return {init,reset,toggle,settings,notify,signedIn:()=>preferences(me.id)}
 })();

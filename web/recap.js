@@ -84,7 +84,7 @@ window.LinkRecap=(()=>{
    result=snap;
    label();
    // No download, request for permission or fallback to a cloud provider.
-   if(policy!=='context'||document.hidden||!window.Summarizer||rows.length<4)return;
+   if(policy!=='context'||LinkWindow.doc().hidden||!window.Summarizer||rows.length<4)return;
    const config={type:'tldr',format:'plain-text',length:'short',expectedInputLanguages:['zh'],outputLanguage:'zh'};
    let local;
    try{

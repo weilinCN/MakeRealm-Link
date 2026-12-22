@@ -1,3 +1,5 @@
+import popout from "./popout.js?raw";
+import popoutCSS from "./popout.css?raw";
 import {hub} from "./hub";
 import {access} from "./access";
 import protocol from "./protocol.js?raw";
@@ -61,7 +63,7 @@ async function route(req:Request,env:any) {
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css"||path==="/entry.css"||path==="/chat.css")return new Response(path==="/style.css"?css:path==="/chat.css"?chat:entry,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   const scripts:Record<string,string>={"/sheets.js":sheets,"/square.js":square,"/protocol.js":protocol,"/recap.js":recap,"/hub.js":hubUI,"/access.js":accessUI,"/reading.js":reading,"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
+   const scripts:Record<string,string>={"/popout.js":popout,"/sheets.js":sheets,"/square.js":square,"/protocol.js":protocol,"/recap.js":recap,"/hub.js":hubUI,"/access.js":accessUI,"/reading.js":reading,"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
@@ -69,10 +71,11 @@ async function route(req:Request,env:any) {
    if(path==="/connect.css")return new Response(connectStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/connect.js"||path==="/pair-wire.js")return new Response(path==="/connect.js"?connectJS:wire,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/agents.js")return new Response(agentUI,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
+   if(path==="/popout.css")return new Response(popoutCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/sheets.css")return new Response(sheetsCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/hub.css"||path==="/access.css")return new Response(path==="/hub.css"?hubCSS:accessCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/agents.css")return new Response(agentSkin,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.10"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.11"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");

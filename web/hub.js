@@ -92,7 +92,7 @@ window.LinkHub=(()=>{
   $('#addProject').onclick=()=>edit();
   for(const t of $('#hubTabs').children)t.onclick=()=>go(t.dataset.page);
   window.addEventListener('group-access-change',()=>{if(isHere())refreshGroups()});
-  document.addEventListener('visibilitychange',()=>{if(isHere()&&!document.hidden&&Date.now()-stamp>45000)refreshGroups()})
+  LinkWindow.on('visibilitychange',()=>{if(isHere()&&!LinkWindow.doc().hidden&&Date.now()-stamp>45000)refreshGroups()})
  }
  function blank(i,text,helper,cta){
   const b=el('div','','hBlank');

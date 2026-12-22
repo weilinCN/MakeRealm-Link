@@ -5,7 +5,7 @@ const LinkMotion=(()=>{
  const root=document.documentElement;
  let muted=false;
  try{muted=localStorage.getItem('mrl-motion')==='reduced'}catch{}
- const enabled=()=>!preference.matches&&!muted&&!document.hidden;
+ const enabled=()=>!preference.matches&&!muted&&!LinkWindow.doc().hidden;
  const settle='cubic-bezier(.17,.84,.25,1)',slide='cubic-bezier(.2,.66,.19,1)';
  const tracked=new Set();
  function animate(node,frames,duration=300,delay=0,easing=settle){
@@ -29,7 +29,7 @@ const LinkMotion=(()=>{
  }
  function theme(origin,paint){
   const rect=origin?.getBoundingClientRect();
-  if(!enabled()||!rect?.width||!document.startViewTransition){paint();return}
+  if(LinkWindow.attached()||!enabled()||!rect?.width||!document.startViewTransition){paint();return}
   const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
   const reach=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)));
   themeJob?.skipTransition();
