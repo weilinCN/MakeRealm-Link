@@ -48,7 +48,7 @@ const env={
   },
   MRL_WAIT_UNTIL(task){jobs.push(task)}
 };
-const email="test@example.test",username="青釉杯",password="Mint 🍵 tea in a quiet room",fresh="一株薰衣草 🌿 在山路旁边盛开了";
+const email="test@example.test",username="青釉杯",password="Mint 🍵 tea in a quiet room",fresh="三叶🌿竹9p!夕";
 const row=(sql,...args)=>db.prepare(sql).get(...args);
 const clear=()=>db.exec("DELETE FROM limits");
 const drain=async()=>Promise.all(jobs.splice(0));
@@ -210,6 +210,7 @@ try {
   assert.deepEqual(sent.body,unknown.body);
   await drain();
   const expired=otp();
+  await call("email/reset",{email,code:expired,newPassword:"三叶🌿竹9p!"},null,400);
   clock+=601;
   await reset(expired,undefined,403);
   await forgot();await drain();

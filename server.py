@@ -91,8 +91,8 @@ def password_hash(password, salt):
 
 
 def check_new_password(password, canonical):
-    if not 15 <= len(password) <= 128:
-        raise Problem('新密码需要 15–128 个字符')
+    if not 8 <= len(password) <= 128:
+        raise Problem('新密码需要 8–128 个字符')
     normalized = unicodedata.normalize('NFKC', password).strip().casefold()
     if (normalized == canonical or len(set(normalized)) < 4
             or normalized in (normalized + normalized)[1:-1]

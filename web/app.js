@@ -97,9 +97,11 @@ if(authEvents)authEvents.onmessage=async e=>{
  try{const snapshot=await api('me');if(me&&snapshot.user.id!==me.id)reset()}catch{}
 };
 window.addEventListener('pageshow',event=>{if(event.persisted&&me)location.reload()});
+const minPasswordLength=8,maxPasswordLength=128;
+const passwordRange=minPasswordLength+'–'+maxPasswordLength+' 个字符';
 function newPasswordError(value,confirm){
  const n=[...value].length;
- if(n<15||n>128)return '新密码需要 15–128 个字符，试试用几个无关的词组成一句话。';
+ if(n<minPasswordLength||n>maxPasswordLength)return '新密码需要 '+passwordRange+'。';
  if(value!==confirm)return '两次输入的密码不一致。';
  return ''
 }
@@ -108,7 +110,7 @@ function authFeedback(message=''){
 }
 function updateQuality(){
  const value=$('#pwd').value,n=[...value].length;
- $('#quality').dataset.level=n===0?0:n<15?1:n>128?1:value===$('#confirmPwd').value?3:2;
+ $('#quality').dataset.level=n===0?0:(n<minPasswordLength||n>maxPasswordLength)?1:value===$('#confirmPwd').value?3:2;
  authFeedback()
 }
 function auth(flag){
@@ -123,7 +125,7 @@ function auth(flag){
  $('#forgot').hidden=flag;registration.hidden=cloud||!flag;register=flag;
  $('#login').setAttribute('aria-pressed',!flag);$('#register').setAttribute('aria-pressed',flag);
  $('#enter').textContent=flag?'创建账号':'登录';$('#pwd').autocomplete=flag?'new-password':'current-password';
- $('#pwd').placeholder=flag?'设置 15–128 个字符的密码':'输入密码';
+ $('#pwd').placeholder=flag?'设置 '+passwordRange+'的密码':'输入密码';
  $('#hint').textContent=flag?'用户名 2–30 位，支持中文、字母、数字、下划线、点和短横线。请使用独立密码。':'';
  updateQuality();
  if(previous){
@@ -175,7 +177,7 @@ function secureForm(title,intro,fields,caption,handle){
  };
  modal(title,form);form.querySelector('input').focus()
 }
-const replacements=()=>[secretField('新密码','newPassword','new-password','15–128 个字符'),secretField('确认新密码','repeated','new-password','再输入一次新密码')];
+const replacements=()=>[secretField('新密码','newPassword','new-password',passwordRange),secretField('确认新密码','repeated','new-password','再输入一次新密码')];
 $('#forgot').onclick=()=>Identity.forgot(recoverCode);
 function recoverCode(){
  const account=field('用户名','resetName','注册时的用户名',$('#user').value.trim());account.lastChild.required=true;account.lastChild.autocomplete='username';

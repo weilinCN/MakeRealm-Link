@@ -23,7 +23,7 @@ async function route(req:Request,env:any) {
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.5"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.5.1"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");

@@ -173,21 +173,43 @@ class Chat(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(res.cookies['mrl_sid']['max-age'])
         self.assertFalse((await self.api(b, "/api/account"))["hasRecovery"])
 
+    async def test_password_length_boundaries(self):
+        client = self.browser()
+        # Seven code points, eight UTF-16 code units. Emoji count once.
+        short = "雨夜7Q🌿山4"
+        initial, changed, restored = short + "!", "绿茶9k🪴湖2?", "Lemon🍋4#"
+        longest = "山" * 120 + initial
+        for invalid in (short, longest + "x"):
+            async with client.post("/api/register", json={"username":"Boundary","password":invalid}) as res:
+                self.assertEqual(res.status, 400)
+        await self.api(client, "/api/register", {"username":"Long","password":longest})
+        await self.api(client, "/api/register", {"username":"Boundary","password":initial})
+        async with client.post("/api/account/password", json={"password":initial,"newPassword":short}) as res:
+            self.assertEqual(res.status, 400)
+        await self.api(client, "/api/account/password", {"password":initial,"newPassword":changed})
+        await self.api(client, "/api/login", {"username":"Boundary","password":changed})
+        code = (await self.api(client, "/api/account/recovery", {"password":changed}))["code"]
+        body = {"username":"Boundary","code":code,"newPassword":short}
+        async with client.post("/api/reset", json=body) as res:
+            self.assertEqual(res.status, 400)
+        await self.api(client, "/api/reset", {**body, "newPassword":restored})
+        await self.api(client, "/api/login", {"username":"Boundary","password":restored})
+
     async def test_password_policy_and_legacy(self):
         c = self.browser()
-        name = "username-of-length15"
-        for weak in ("only-eight",name,"12345678901234567890","abcde"*4,"😆"*16,"a"*129):
+        name = "legacy-test"
+        for weak in ("12345678",name,"12345678901234567890","abcde"*4,"😆"*16,"a"*129):
             async with c.post("/api/register",json={"username":name,"password":weak}) as res:
                 self.assertEqual(res.status,400)
         salt=b'unit-test-only'
-        digest=await asyncio.to_thread(server.password_hash,"legacy88",salt)
+        digest=await asyncio.to_thread(server.password_hash,"12345678",salt)
         db=sqlite3.connect(self.data / "link.sqlite3")
         try:
             with db:
                 db.execute("INSERT INTO users VALUES(NULL,?,?,?,?)",(name,name,salt,digest))
         finally:
             db.close()
-        await self.api(c,"/api/login", {"username":name,"password":"legacy88"})
+        await self.api(c,"/api/login", {"username":name,"password":"12345678"})
 
     async def test_two_way_delivery_and_manual_ai(self):
         alice, bob, room = await self.group()

@@ -22,8 +22,8 @@ async function passwordHash(secret: string, salt: string) {
   return hex(new Uint8Array(data));
 }
 function checkNewPassword(value: unknown, canonical: string): asserts value is string {
-  if(typeof value!=="string" || [...value].length<15 || [...value].length>128 || /\p{Cs}/u.test(value))
-    fail("新密码请使用 15–128 个字符");
+  if(typeof value!=="string" || [...value].length<8 || [...value].length>128 || /\p{Cs}/u.test(value))
+    fail("新密码请使用 8–128 个字符");
   // Normalization is only for detecting weak choices. Hash the exact original string.
   const simple = value.normalize("NFKC").trim().toLowerCase();
   const compact = simple.replace(/[\p{P}\p{Z}\s]/gu,"");

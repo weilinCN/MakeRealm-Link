@@ -58,9 +58,12 @@ async function call(route, data, cookie='', expected=200, account, ip="192.0.2.1
   return {body,status,set,cookie:set.split(";")[0]};
 }
 const username="Lake_Stone";
-const password="一朵云穿过玻璃屋顶🌿May-824";
-const newPassword="Pale green leaves 🪴 4832";
-const third="🍋 Candied Lemon_tea_39";
+// Count Unicode code points, not UTF-16 code units, at both boundaries.
+const password="雨夜7Q🌿山4!";
+const tooShort="雨夜7Q🌿山4";
+const newPassword="绿茶9k🪴湖2?";
+const third="Lemon🍋4#";
+const longest="山".repeat(120)+password;
 const login=(secret,remember,status=200)=>call("login",{username,password:secret,remember},"",status);
 const get=(s,status=200,uid)=>call("account",null,s.cookie,status,uid);
 const revoke=(s,pass,status=200)=>call("account/revoke",{password:pass},s.cookie,status);
@@ -69,7 +72,7 @@ const reset=(code,secret,status=200)=>call("reset",{username,code,newPassword:se
 const change=(s,pass,secret,status=200)=>call("account/password",{password:pass,newPassword:secret},s.cookie,status);
 
 await call("account",null,"",401);
-for(const weak of ["🧉".repeat(13)+"B","🐟".repeat(128)+"x","password123456789","abcdefghijklmno","123456789012345","🍵🔥".repeat(9),"a".repeat(16)," ".repeat(17),"a".repeat(14)+"bc"]) {
+for(const weak of [tooShort,longest+"x","password123456789","abcdefghijklmno","123456789012345","🍵🔥".repeat(9),"a".repeat(16)," ".repeat(17),"a".repeat(14)+"bc"]) {
   await call("register",{username,password:weak},"",400);
 }
 await call("register",{username:"UsernameIsLongEnough",password:"usernameislongenough"},"",400);
@@ -93,13 +96,13 @@ assert.ok(a2.expires>=t0+1209600 && a2.expires<=time()+1209600);
 assert.equal(a2.sessions,2);
 sql.prepare("INSERT INTO sessions VALUES(?,?,?)").run(digest("expired"),uid,time()-1);
 assert.equal((await get(s1)).body.sessions,2);
-const other=await call("register",{username:"Unrelated",password:newPassword,remember:true});
+const other=await call("register",{username:"Unrelated",password:longest,remember:true});
 assert.match(other.set,/; Max-Age=1209600$/);
 await revoke(s1,third,403);
 await call("account/recovery",{password:third},s1.cookie,403);
 await change(s1,third,newPassword,403);
 await change(s1,password,password,400);
-await change(s1,password,"too short",400);
+await change(s1,password,tooShort,400);
 assert.equal((await get(s2)).body.sessions,2);
 assert.deepEqual((await revoke(s1,password)).body,{ok:true});
 await get(s2,401);
@@ -114,7 +117,7 @@ assert.equal(sql.prepare("SELECT digest FROM account_recovery WHERE uid=?").get(
 assert.equal((await get(s1)).body.hasRecovery,true);
 await reset(oldCode,newPassword,403);
 await reset("invalid",newPassword,403);
-await reset(code,"too short",400);
+await reset(code,tooShort,400);
 await reset(code,password,400);
 resetLimits();
 const s3=await login(password,"true");
