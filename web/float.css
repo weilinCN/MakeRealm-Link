@@ -1,6 +1,11 @@
 /* One live timeline. In a browser the selected art fills the unused page, while
    the installed client clips the same frame to its native window. */
 #floatBar,#floatCapsule{display:none}
+#floatFrame{display:contents}
+#floatMark{position:absolute;display:none;left:0;top:0;width:32px;pointer-events:none;
+ color:var(--fl-ink);transform-origin:0 0;transition:none;z-index:5}
+#floatFrame.fl-carry #floatMark{display:grid}
+#floatFrame.fl-carry :is(#floatBar .fl-halo,#floatExpand .fl-halo,aside .mark){visibility:hidden}
 [data-float]{
  --fl-gap:clamp(10px,2.5vmin,30px);--fl-mini-w:226px;--fl-mini-h:64px;--fl-open-w:420px;--fl-open-h:680px;
  --fl-x:var(--fl-gap);--fl-y:var(--fl-gap);--fl-bar:46px;--fl-radius:24px;
@@ -11,27 +16,49 @@
 [data-float-size=small]{--fl-mini-w:182px;--fl-mini-h:56px;--fl-open-w:368px;--fl-open-h:558px}
 [data-float-size=large]{--fl-mini-w:258px;--fl-mini-h:72px;--fl-open-w:490px;--fl-open-h:780px}
 [data-float=alert]{--fl-mini-w:318px;--fl-mini-h:86px}
-[data-float] body{background:#19253e;min-height:100dvh}
-[data-float]:not([data-float-native]) body{background:linear-gradient(145deg,#11193429,#0b132226),var(--realm-art,url('/shore.webp')) 40% 50% / cover no-repeat #19253e}
+[data-float] body,body:has(#floatFrame.fl-moving){background:#19253e;min-height:100dvh}
+[data-float]:not([data-float-native]) body,body:has(#floatFrame.fl-moving){background:linear-gradient(145deg,#11193429,#0b132226),var(--realm-art,url('/shore.webp')) 40% 50% / cover no-repeat #19253e}
 :is([data-float=alert],[data-float=mini]) :is(main,#toast){display:none!important}
-[data-float] :where(#floatCapsule,#floatBar,main){position:fixed;inset:auto;right:var(--fl-x);bottom:var(--fl-y);transform-origin:bottom right}
-[data-float-corner^=t] :where(#floatCapsule,#floatBar,main){top:var(--fl-y);bottom:auto;transform-origin:top right}
-[data-float-corner$=l] :where(#floatCapsule,#floatBar,main){left:var(--fl-x);right:auto;transform-origin:bottom left}
-[data-float-corner=tl] :where(#floatCapsule,#floatBar,main){transform-origin:top left}
+/* Keep the frame independent of the chat layout while its edges move. Clip
+   instead of hidden prevents focus scrolling a still-opening parent. */
+[data-float] #floatFrame,#floatFrame.fl-moving{
+ display:block;position:fixed;overflow:clip;
+ width:var(--fl-width,100vw);height:var(--fl-height,100dvh);border-radius:var(--fl-radius,0px);
+ box-shadow:var(--fl-shadow,none);background:var(--fl-dew),var(--fl-milk);
+ backdrop-filter:var(--fl-blur);-webkit-backdrop-filter:var(--fl-blur);
+}
+:root:not([data-float]) #floatFrame.fl-moving{
+ inset:0 auto auto 0;
+ /* The entering full-size surface has its own blur. A second live blur on a
+    viewport-sized, resizing parent would resample the entire desktop twice. */
+ backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+:root:not([data-float]) #floatFrame.fl-moving main{
+ position:absolute;inset:0 auto auto 0;width:100vw;height:100dvh;transition:none;animation:none
+}
+/* A second margin animation on #room would move the reading anchor while
+   the outer mask is still arriving at the very same destination. */
+#floatFrame.fl-layout :is(main,#room,aside){transition:none}
+[data-float] #floatFrame{right:var(--fl-x);bottom:var(--fl-y)}
+[data-float-corner^=t] #floatFrame{top:var(--fl-y);bottom:auto}
+[data-float-corner$=l] #floatFrame{left:var(--fl-x);right:auto}
+:is([data-float=mini],[data-float=alert]) #floatFrame{width:min(var(--fl-mini-w),100vw - var(--fl-gap)*2);height:var(--fl-mini-h)}
+[data-float=mini] #floatFrame{border-radius:calc(var(--fl-mini-h)/2)}
+[data-float] :where(#floatCapsule,#floatBar,main){position:absolute;top:0;left:0}
 [data-float-native]{--fl-gap:0px;--fl-width:100vw;--fl-height:100dvh;--fl-shadow:0 0 #0000}
+[data-float-native] #floatFrame{width:100vw;height:100dvh}
 [data-float=open] main{
+ top:var(--fl-bar);
  width:var(--fl-width);height:calc(var(--fl-height) - var(--fl-bar));min-width:0;min-height:0;
  border-radius:0 0 var(--fl-radius) var(--fl-radius);overflow:hidden;
  box-shadow:var(--fl-shadow);container-type:inline-size;transition:none
 }
-[data-float=open][data-float-corner^=t] main{top:calc(var(--fl-y) + var(--fl-bar))}
 [data-float=open] #floatBar{
  display:flex;align-items:center;gap:4px;
  width:var(--fl-width);height:var(--fl-bar);padding:0 8px 0 16px;
  border-radius:var(--fl-radius) var(--fl-radius) 0 0;
  z-index:2;box-shadow:inset 0 1px #fff4,0 1px #23304f12
 }
-[data-float=open][data-float-corner^=b] #floatBar{bottom:calc(var(--fl-y) + var(--fl-height) - var(--fl-bar))}
 [data-float=open] :is(#floatQuick,#floatHome){display:none}
 @media(max-width:515px){[data-float=open]:not([data-float-native]){--fl-gap:0px;--fl-width:100vw;--fl-height:100dvh;--fl-radius:0px}}
 @media(max-height:500px){[data-float=open]{--fl-gap:0px;--fl-height:100dvh}}
@@ -107,7 +134,6 @@
 :root:not([data-float=alert]) .fl-timer{display:none}
 @media(prefers-reduced-motion:no-preference){
  :root:not(.still,[data-float-still])[data-float=alert] #floatCapsule .fl-halo{animation:fl-glint 1.85s var(--ease) 2}
- :root:not(.still,[data-float-still])[data-float=open] #floatBar{animation:veil .2s var(--ease)}
 }
 @keyframes fl-glint{50%{transform:scale(1.06)}}
 dialog:has(#floatEditor){width:min(432px,96vw);max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px)}
@@ -158,6 +184,15 @@ button.fl-item:hover:enabled{background:none;color:var(--link)}
 .fl-note{color:var(--dim);font-size:13px;line-height:1.5}
 .fl-actions{display:flex;gap:8px}
 .fl-actions button{flex:1;min-height:46px}
+#floatEditor #floatCancel{flex:0 0 30%}
+#floatEditor :is(.fl-positions,.fl-segments) button[aria-pressed=true]{
+ color:var(--fl-badge);font-weight:620;background:var(--fl-ink);
+ box-shadow:inset 0 1px 1px #ffffff42,0 2px 5px #0f183521
+}
+#floatEditor :is(.fl-positions,.fl-segments) button[aria-pressed=false]{color:var(--fl-soft)}
+#floatEditor :is(.fl-positions,.fl-segments) button:focus-visible{outline-offset:1px;outline:2px solid var(--fl-soft)}
+#floatEditor .fl-switch{transition:background-color .2s}
+#floatEditor .fl-switch:after{transition:left .22s var(--ease)}
 @media(max-width:380px),(max-height:690px){
  #panel:has(#floatEditor){padding:2px 14px 15px}
  #floatEditor{gap:9px}
@@ -304,10 +339,64 @@ button.fl-item:hover:enabled{background:none;color:var(--link)}
 }
 @media(prefers-reduced-motion:reduce){#floatExpand:hover .fl-halo{transform:none}}
 
-@media(prefers-reduced-motion:no-preference){
- :root:not(.still,[data-float-native],[data-float-still]) #floatCapsule{
-  transition:width .34s var(--ease),height .34s var(--ease),border-radius .34s var(--ease)
- }
+/* The shared outer lens stays visible while the toolbars crossfade. */
+[data-float] #floatFrame :is(#floatBar,#floatCapsule),
+[data-float=open] #floatFrame main{
+ background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none
+}
+[data-float] #floatFrame:after{
+ content:'';position:absolute;inset:0;pointer-events:none;z-index:6;
+ border-radius:inherit;box-shadow:var(--lens),inset 0 0 0 1px var(--fl-edge)
+}
+[data-float] #floatFrame main{animation:none}
+[data-float] #floatFrame #floatCapsule{width:100%;height:100%;border-radius:inherit}
+[data-float] #floatFrame.fl-sizing #floatCapsule{height:var(--fl-mini-h)}
+/* While WinForms changes the HWND size, lay the conversation out at its
+   target dimensions so text and the reading position don't reflow per tick. */
+[data-float-native][data-float=open] #floatFrame.fl-sizing main{
+ width:var(--fl-open-w);height:calc(var(--fl-open-h) - var(--fl-bar))
+}
+[data-float=open] #floatFrame #floatBar{width:100%}
+[data-float=open] #floatFrame #floatBar .fl-brand{min-width:0;overflow:hidden}
+[data-float] #floatFrame:before{
+ content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+ background:radial-gradient(ellipse 190px 120px at 12% -35px,var(--glint),transparent 96%)
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ [data-float] #floatFrame,#floatFrame.fl-moving{backdrop-filter:none;background:var(--fl-milk)}
+}
+@media(max-width:350px){
+ #floatEditor .fl-positions button{padding-inline:6px}
+ #floatEditor .fl-item{gap:4px}
+ #floatEditor .fl-item .fl-segments{width:145px}
+ #floatEditor .fl-actions button{padding-inline:7px}
+}
+@media(max-height:680px){
+ #floatEditor .fl-actions{position:static;background:none;box-shadow:none}
+ #floatEditor .fl-note{font-size:12px;line-height:1.45}
+}
+@media(max-height:580px){
+ #floatEditor .fl-preview{height:90px}
+ #floatEditor .fl-preview[data-view=open] .fl-sample{height:66px;top:calc(100% - 78px)}
+ #floatEditor .fl-preview[data-view=open][data-corner^=t] .fl-sample{top:12px}
+ #floatEditor .fl-sampleChat{padding:5px;gap:2px}
+ #floatEditor .fl-sampleChat i{height:8px}
+ #floatEditor .fl-sampleChat i:last-child{height:11px}
 }
 @media(pointer:coarse){[data-float=open] #room #composer .controls button{min-height:44px;min-width:44px}}
+/* Avoid recompiling the stacks of gradients on each newly-sized surface.
+   During travel the tint comes directly from the wallpaper underneath. */
+#floatFrame.fl-moving{
+ --flight-glass:#e9effce6;--flight-paper:#f7f8fc;
+ background:var(--flight-glass);backdrop-filter:none;-webkit-backdrop-filter:none
+}
+[data-theme=dark] #floatFrame.fl-moving{--flight-glass:#1a2439eb;--flight-paper:#111927}
+#floatFrame.fl-moving::before,#floatFrame.fl-moving *,#floatFrame.fl-moving *::before,#floatFrame.fl-moving *::after{
+ background-image:none!important
+}
+#floatFrame.fl-moving .avatar.realm{background-color:hsl(var(--h) 32% 43%)}
+#floatFrame.fl-moving :is(#composer,#members,.actions,#sidebar){background-color:var(--tile)}
+:root:not([data-float]) #floatFrame.fl-moving main{background:var(--flight-paper)}
+:root:not([data-float]) #floatFrame.fl-moving main::before{background:none;backdrop-filter:none}
+:root:not([data-float]) #floatFrame.fl-moving aside{background:var(--flight-glass);backdrop-filter:none}
 :root[data-float=open] main:not(:has(#room:not([hidden]))) aside nav>.row{display:flex}

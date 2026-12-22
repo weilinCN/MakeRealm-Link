@@ -3,6 +3,9 @@ import {media} from "./media";
 import html from "./index.html?raw";
 import thread from "./thread.js?raw";
 import float from "./float.js?raw";
+import continuity from "./continuity.css?raw";
+import interaction from "./interaction.css?raw";
+import reading from "./reading.js?raw";
 import liquid from "./liquid.css?raw";
 import threadStyle from "./thread.css?raw";
 import floatStyle from "./float.css?raw";
@@ -34,16 +37,17 @@ async function route(req:Request,env:any) {
      const asset=path==="/shore.webp"?scene:glass;
      return new Response(Uint8Array.from(atob(asset.slice(asset.indexOf(",")+1)),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/webp","Cache-Control":"public, max-age=86400"}});
    }
+   if(path==="/interaction.css"||path==="/continuity.css")return new Response(path==="/interaction.css"?interaction:continuity,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/liquid.css"||path==="/thread.css"||path==="/float.css")return new Response(path==="/liquid.css"?liquid:path==="/thread.css"?threadStyle:floatStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/profile.css"||path==="/assist.css")return new Response(path==="/profile.css"?profileStyle:assistStyle,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css"||path==="/entry.css"||path==="/chat.css")return new Response(path==="/style.css"?css:path==="/chat.css"?chat:entry,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   const scripts:Record<string,string>={"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
+   const scripts:Record<string,string>={"/reading.js":reading,"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.7"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.8"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");

@@ -124,7 +124,7 @@ body{
 }
 main{--rail:clamp(300px,24vw,358px);--gutter:clamp(24px,4.2vw,82px);--column:840px;
  display:grid;grid-template-columns:var(--rail) minmax(0,1fr);position:relative;isolation:isolate;overflow:hidden;background:var(--bg);
- transition:grid-template-columns .36s var(--ease),background-color .22s;animation:veil .28s}
+ transition:grid-template-columns .36s var(--ease),background-color .22s}
 main.focusView{grid-template-columns:0 minmax(0,1fr)}
 main button:not(.primary,.danger):hover{color:var(--fg)}
 main svg,dialog svg{stroke-width:1.7}

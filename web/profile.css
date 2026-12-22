@@ -15,7 +15,6 @@ dialog:has(#profileForm) header button{color:var(--dim)}
  --diameter:clamp(96px,15dvh,130px);
  flex:none;width:var(--diameter);height:var(--diameter);
  box-shadow:0 0 0 3px var(--rim),0 9px 26px -6px #0d285f32;
- transition:width .25s var(--ease),height .25s var(--ease);
  border-radius:50%;position:relative;
 }
 .pf-window .avatar,.pf-crop{width:100%;height:100%;border-radius:50%;font-size:calc(var(--diameter)*.4);font-weight:540;line-height:1}
@@ -26,9 +25,9 @@ dialog:has(#profileForm) header button{color:var(--dim)}
  box-shadow:inset 0 0 0 .75px var(--line);border-radius:28px;
 }
 .pf-modes button{border-radius:22px;padding:0 4px;min-height:35px;font-weight:520}
-.pf-modes button[aria-pressed=true]{color:var(--fg);box-shadow:var(--lit);background:var(--hot);font-weight:610}
+.pf-modes button[aria-pressed=true]{color:var(--fg);font-weight:610}
 .pf-modes button:focus:not(:focus-visible){outline:none}
-.pf-shelf{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:62px;padding:2px 0}
+.pf-shelf{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:70px;padding:2px 0}
 .pf-option{padding:0;border-radius:50%;position:relative}
 .pf-option .avatar{
  width:calc(100% - 10px);height:calc(100% - 10px);
@@ -57,7 +56,7 @@ dialog:has(#profileForm) header button{color:var(--dim)}
 .pf-fieldLabel{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--fg);font-weight:550}
 #profileCount{color:var(--muted);font-size:12px;font-weight:440;font-variant-numeric:tabular-nums}
 #profileCount.invalid,.pf-error{color:var(--red)}
-#profileName{border-radius:15px;background:var(--field);padding:11px 13px;min-height:46px}
+#profileName{font-size:16px;border-radius:15px;background:var(--field);padding:11px 13px;min-height:46px}
 #profileName[aria-invalid=true]{border-color:var(--red)}
 .pf-hint,.pf-error{margin-top:-6px;font-size:13px;line-height:1.55}
 .pf-hint{color:var(--dim)}
@@ -88,3 +87,43 @@ dialog:has(#profileForm) header button{color:var(--dim)}
 @media(prefers-reduced-transparency:reduce){
  dialog:has(#profileForm),dialog:has(#profileForm) header{background:var(--chat)}
 }
+
+/* One stable tab tray. The active glass moves behind the label. */
+.pf-modes{position:relative;isolation:isolate}
+.pf-modes:before{
+ content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 12px)/3);
+ border-radius:inherit;background:var(--hot);box-shadow:var(--lit),inset 0 0 0 1px var(--edge);
+ transition:transform .25s var(--ease);z-index:-1;pointer-events:none
+}
+#profileForm[data-mode=letter] .pf-modes:before{transform:translateX(calc(100% + 3px))}
+#profileForm[data-mode=photo] .pf-modes:before{transform:translateX(calc(200% + 6px))}
+.pf-field{margin:0}
+.pf-field input{margin-top:4px}
+#profileForm .pf-option:focus-visible{outline-offset:1px}
+@media(max-width:480px){
+ #profileForm[data-mode=art] .pf-shelf,#profileForm[data-mode=letter] .pf-shelf{min-height:clamp(104px,38vw - 16px,136px)}
+ #profileForm[data-mode=art] .pf-shelf{display:grid;grid-template-columns:repeat(3,1fr);justify-items:center;column-gap:2px;width:72%;justify-self:center}
+ #profileForm[data-mode=art] .pf-option{width:clamp(44px,16.5vw - 8px,65px)}
+}
+@media(min-width:560px) and (max-height:540px){
+ dialog:has(#profileForm){width:min(654px,96vw);border-radius:23px}
+ dialog:has(#profileForm) header{padding:5px 12px 2px 19px}
+ #panel:has(#profileForm){padding:2px 18px 13px}
+ #profileForm{grid-template-columns:minmax(136px,32%) minmax(0,1fr);gap:8px 15px}
+ #profileForm>*{grid-column:2}
+ #profileForm .pf-preview{grid-area:1/1/4/2;justify-content:center;gap:8px}
+ #profileForm .pf-window{--diameter:clamp(84px,28dvh,125px)}
+ #profileForm[data-mode=photo] .pf-window{--diameter:min(120px,30dvh)}
+ #profileForm .pf-caption{flex-direction:column;gap:2px}
+ #profileForm .pf-choose{padding:4px 6px;min-height:30px}
+ #profileForm .pf-modes button{min-height:35px}
+ #profileForm .pf-shelf{min-height:62px}
+ #profileForm[data-mode=letter] .pf-shelf{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:0}
+ #profileForm[data-mode=letter] .pf-option{width:100%;min-width:0}
+ #profileForm[data-mode=art] .pf-option{max-width:58px}
+ #profileForm .pf-hint,#profileForm .pf-error,#profileForm #profileSave{grid-column:1/-1}
+ #profileForm #profileName{min-height:40px;padding-block:7px}
+ #profileForm #profileSave{min-height:42px;padding:9px}
+ #profileForm .pf-hint{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){.pf-modes:before{transition:none}}

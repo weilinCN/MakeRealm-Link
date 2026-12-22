@@ -73,7 +73,7 @@ const LinkMotion=(()=>{
    const box=r.getBoundingClientRect();if(box.bottom<bounds.top)break;
    if(box.top<bounds.bottom)rows.push(r)
   }
-  rows.reverse().forEach((r,i)=>animate(r,[{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],180,12*i));
+  rows.reverse().forEach((r,i)=>animate(r,[{opacity:.38,transform:'translateY(4px)'},{opacity:1,transform:'none'}],175,6*i));
  }
  function arrived(item,viewport,previousTop){
   if(!enabled()||!item)return;
@@ -89,42 +89,118 @@ const LinkMotion=(()=>{
   }
   const mine=item.classList.contains('mine');
   const body=item.querySelector('.bubble');
-  animate(body,[{opacity:0,transform:'translate('+ (mine?4:-2)+'px,'+(mine?12:6)+'px) scale(.975)'},{opacity:1,transform:'none'}],225);
+  const from=mine?'translateY(18px) scale(.98)':'translateY(7px)';
+  animate(body,[{opacity:.16,transform:from},{opacity:1,transform:'none'}],mine?260:195);
   for(const n of item.querySelectorAll('small,.avatar'))animate(n,[{opacity:0},{opacity:1}],160,35)
  }
+ let arrow;
  function press(button){
-  animate(button.querySelector('svg'),[{transform:'translateY(0)'},{transform:'translateY(-14px)',opacity:0,offset:.42},{transform:'translateY(12px)',opacity:0,offset:.43},{transform:'none',opacity:1}],375,0,slide)
+  arrow?.cancel();
+  arrow=animate(button.querySelector('svg'),[
+   {transform:'none',opacity:1},{transform:'translateY(-15px)',opacity:0,offset:.42},
+   {transform:'translateY(10px)',opacity:0,offset:.43},{transform:'none',opacity:1}
+  ],310,0,slide)
  }
- let photo,closing=false;
+ // Grow the shell from its bottom edge. Never scale text, animate the caret
+ // or steal the user's selection. Retarget from the painted height mid-gesture.
+ const autoSize=CSS.supports('field-sizing','content');
+ let shell,watchWidth;
+ function fitDraft(input,room){
+  const form=input.form;
+  if(!autoSize){
+   if(!watchWidth){
+    let lastWidth=input.clientWidth;
+    watchWidth=new ResizeObserver(()=>{
+     if(input.clientWidth===lastWidth)return;
+     lastWidth=input.clientWidth;
+     if(lastWidth&&shell)fitDraft(input,shell.room)
+    });
+    watchWidth.observe(input)
+   }
+   input.style.height='auto';input.style.height=input.scrollHeight+'px'
+  }
+  const width=form.offsetWidth;
+  const shape=[...form.children].map(el=>el.offsetHeight).join('/');
+  const same=shell?.room===room&&shell.width===width;
+  if(same&&shape===shell.shape)return;
+  const start=shell?.job?.playState==='running'?form.offsetHeight:shell?.height;
+  shell?.job?.cancel();
+  const height=form.offsetHeight;
+  shell={room,width,height,shape};
+  if(!same||!width||!start||!height||Math.abs(height-start)<2)return;
+  shell.job=animate(form,[{height:start+'px'},{height:height+'px'}],
+   Math.min(238,155+Math.abs(start-height)*.58),0,slide);
+  // Measuring a shorter draft can clamp the log to its future bottom before
+  // the first frame. Reinstate the saved reading anchor at the starting size.
+  if(shell.job&&start>height)window.LinkReading?.reflow?.()
+ }
+ // Keep one owner for the active sheet. A new panel or an interrupted close
+ // invalidates earlier completions, including delayed image load events.
+ let surface;
  function forgetPhoto(){
-  if(photo){const {dialog,job}=photo;job?.cancel();dialog.classList.remove('photoZoom')}
-  photo=null;closing=false
+  const old=surface;surface=null;
+  if(!old)return;
+  old.job?.cancel();
+  old.dialog.classList.remove('photoZoom','originSheet','folding')
+ }
+ function present(dialog,origin){
+  const title=dialog.querySelector('h3');
+  if(title){title.id||='sheetTitle';dialog.setAttribute('aria-labelledby',title.id)}
+  const rect=enabled()&&origin?.matches('button')&&origin.getBoundingClientRect();
+  if(rect?.width)dialog.classList.add('originSheet');
+  dialog.showModal();
+  if(!rect?.width)return;
+  const bounds=dialog.getBoundingClientRect();
+  const dx=rect.left+rect.width/2-bounds.left-bounds.width/2;
+  const dy=rect.top+rect.height/2-bounds.top-bounds.height/2;
+  const shift=Math.min(.1,28/Math.max(1,Math.hypot(dx,dy)));
+  const start={transform:'translate('+dx*shift+'px,'+dy*shift+'px) scale(.944)',opacity:0};
+  surface={dialog,start,job:animate(dialog,[start,{transform:'none',opacity:1}],255)}
+ }
+ function photoOrigin({dialog,thumb,img}){
+  if(!thumb.isConnected||!thumb.naturalWidth||!img.naturalWidth)return;
+  const src=thumb.getBoundingClientRect(),dst=img.getBoundingClientRect(),box=dialog.getBoundingClientRect();
+  if(!src.width||!dst.width||src.bottom<0||src.top>innerHeight)return;
+  const scale=src.width/dst.width;
+  const x=dst.left-box.left,y=dst.top-box.top;
+  // Translate the photo itself to the thumbnail. The chrome is revealed
+  // from the rounded image bounds, with no shrunken title bar at the origin.
+  const dx=src.left-box.left-scale*x,dy=src.top-box.top-scale*y;
+  return {
+   transform:'translate('+dx+'px,'+dy+'px) scale('+scale+')',
+   clipPath:'inset('+[y,box.width-x-dst.width,box.height-y-dst.height,x].map(v=>v+'px').join(' ')+' round '+(16/scale)+'px)',
+   opacity:1
+  }
  }
  function zoom(dialog,img,thumb){
   if(!enabled()||!thumb?.isConnected||!thumb.naturalWidth)return;
+  forgetPhoto();
   dialog.classList.add('photoZoom');
-  const frame={img,thumb,dialog};photo=frame;
+  const frame=surface={dialog,img,thumb};
   function run(){
-   if(photo!==frame||!img.isConnected||!img.naturalWidth||!dialog.open)return;
-   const r=thumb.getBoundingClientRect(),dest=img.getBoundingClientRect(),bounds=dialog.getBoundingClientRect();
-   if(!dest.width||!r.width)return;
-   const x=dest.x+dest.width/2,y=dest.y+dest.height/2;
-   dialog.style.transformOrigin=(x-bounds.left)+'px '+(y-bounds.top)+'px';
-   frame.start='translate('+(r.x+r.width/2-x)+'px,'+(r.y+r.height/2-y)+'px) scale('+(r.width/dest.width)+')';
-   frame.job=animate(dialog,[{transform:frame.start,opacity:.25},{transform:'none',opacity:1}],370)
+   if(surface!==frame||!dialog.open||!img.isConnected||!enabled())return;
+   frame.start=photoOrigin(frame);
+   if(!frame.start)return;
+   frame.job=animate(dialog,[frame.start,{transform:'none',clipPath:'inset(0 round 28px)',opacity:1}],315,0,slide)
   }
   if(img.complete)run();else img.addEventListener('load',run,{once:true})
  }
+ function canDismiss(dialog){return surface?.dialog===dialog&&surface.start&&enabled()}
  function dismiss(dialog){
-  const current=photo;
-  if(!current?.start||!enabled()||!current.thumb.isConnected||!current.thumb.clientWidth){dialog.close();return}
-  if(closing)return;
-  closing=true;
-  const start=getComputedStyle(dialog).transform;
+  if(!canDismiss(dialog)){dialog.close();return}
+  const current=surface;
+  if(current.closing)return;
+  current.closing=true;
+  const css=getComputedStyle(dialog);
+  const from={transform:css.transform,opacity:css.opacity};
+  if(current.img)from.clipPath=css.clipPath==='none'?'inset(0 round 28px)':css.clipPath;
   current.job?.cancel();
-  const job=current.job=animate(dialog,[{transform:start,opacity:1},{transform:current.start,opacity:0}],195,0,'cubic-bezier(.4,0,.8,.46)');
-  const done=()=>{if(photo===current){forgetPhoto();dialog.close()}};
+  const target=current.img?photoOrigin(current):current.start;
+  const done=()=>{if(surface===current){forgetPhoto();dialog.close()}};
+  if(!target){done();return}
+  dialog.classList.add('folding');
+  const job=current.job=animate(dialog,[from,target],current.img?225:162,0,'cubic-bezier(.34,.02,.26,1)');
   if(job)job.finished.then(done,done);else done()
  }
- return {animate,enabled,theme,positions,reorder,history,arrived,press,forgetPhoto,zoom,dismiss,toggle,get muted(){return muted},get reduced(){return preference.matches||muted}}
+ return {animate,enabled,theme,positions,reorder,history,arrived,fitDraft,press,present,forgetPhoto,zoom,canDismiss,dismiss,toggle,get muted(){return muted},get reduced(){return preference.matches||muted}}
 })();

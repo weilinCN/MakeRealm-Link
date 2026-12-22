@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark"><link rel="icon" href="/link.svg"><title>MakeRealm Link</title><link rel="preload" href="/prism.webp" as="image">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chat.css"><link rel="stylesheet" href="/profile.css"><link rel="stylesheet" href="/assist.css"><link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/thread.css"><link rel="stylesheet" href="/float.css"><link rel="stylesheet" href="/liquid.css"><script defer src="/motion.js"></script><script defer src="/vault.js"></script><script defer src="/passkeys.js"></script><script defer src="/security.js"></script><script defer src="/profile.js"></script><script defer src="/assist.js"></script><script defer src="/prism.js"></script><script defer src="/design.js"></script><script defer src="/thread.js"></script><script defer src="/float.js"></script><script defer src="/app.js"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chat.css"><link rel="stylesheet" href="/profile.css"><link rel="stylesheet" href="/assist.css"><link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/thread.css"><link rel="stylesheet" href="/float.css"><link rel="stylesheet" href="/liquid.css"><link rel="stylesheet" href="/continuity.css"><link rel="stylesheet" href="/interaction.css"><script defer src="/motion.js"></script><script defer src="/vault.js"></script><script defer src="/passkeys.js"></script><script defer src="/security.js"></script><script defer src="/profile.js"></script><script defer src="/assist.js"></script><script defer src="/prism.js"></script><script defer src="/design.js"></script><script defer src="/thread.js"></script><script defer src="/float.js"></script><script defer src="/reading.js"></script><script defer src="/app.js"></script>
 </head><body>
 <template id="logo"><svg viewBox="0 0 48 36" width="44" height="38" fill="currentColor" aria-hidden="true"><path d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/></svg></template>
 <section id="gate">
@@ -52,6 +52,7 @@
 <button id="members" title="成员与邀请"><span id="stack"></span><span data-i="plus"></span></button>
 <div class="actions"><button id="layoutMode" title="切换为气泡" data-i="bubbles"></button><button id="floatQuick" title="进入悬浮窗" data-i="popout"></button><button data-i="search" id="find" title="搜索已加载的消息"></button><button data-i="folder" id="library" title="群聊文件"></button><button data-i="dots" id="options" title="更多操作"></button></div></header>
 <div hidden class="field" id="lookup"><span data-i="search"></span><input type="search" placeholder="搜索已加载的消息" aria-label="搜索已加载的消息"><small id="hits"></small><button data-i="x" title="关闭搜索"></button></div>
+<button hidden id="resumeSearch" type="button"><span data-i="search"></span>返回搜索结果</button>
 <div id="timeline" role="log" aria-label="聊天记录" tabindex="0"><button hidden id="older">查看更早的消息</button><div id="list"></div></div>
 <div id="locked" hidden><button type="button" id="unlockRoom" title="解锁群聊"><span data-i="lock"></span>用邀请链接或群密钥解锁</button></div><div id="dock">
 <button hidden id="latest" title="回到最新消息"><span data-i="down"></span><span>新消息</span></button>

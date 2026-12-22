@@ -9,7 +9,9 @@ window.FloatLink=(()=>{
  const ready=()=>!!me&&$('#gate').hidden&&!$('main').hidden&&!$('main').inert;
  const reduced=()=>LinkMotion.reduced||!config.motion;
  let config={...defaults},owner=null,state='full',serial=0,queue=Promise.resolve(),timer;
- let capsule,expand,title,description,badge,target,lastMessage=0,focusWas,progress,animation;
+ let frame,capsule,expand,title,description,badge,target,lastMessage=0,focusWas,progress,animation;
+ let parked,flight,countMotion,carrier,returnPoint,settle;
+ const collapsed=mode=>mode==='mini'||mode==='alert';
  function preferences(id){
   if(owner===id)return config;
   const out={...defaults};
@@ -43,7 +45,12 @@ window.FloatLink=(()=>{
   if(state!=='mini'&&state!=='alert')return;
   if(!ready()||owner!==me.id)return reset();
   const n=total(),count=n>99?'99+':String(n);
+  const changed=badge.hidden||badge.textContent!==count;
   badge.hidden=!n;badge.textContent=count;
+  if(n&&changed&&!reduced()){
+   countMotion?.cancel();
+   countMotion=LinkMotion.animate(badge,[{opacity:.45,transform:'translateY(3px) scale(.88)'},{opacity:1,transform:'none'}],210)
+  }
   const room=target&&rooms.find(r=>r.id===target);
   if(!room)target=null;
   if(state==='alert'&&(!target||!unread.get(target)))return change('mini');
@@ -56,13 +63,15 @@ window.FloatLink=(()=>{
  }
  // Serialize native resizes. A stale completion can never redraw a new
  // account, override a later user action or revive a dismissed alert.
- function bridge(next,rev,wasNative){
+ function bridge(next,rev,wasNative,glide){
   if(!wasNative)return Promise.resolve(true);
   const {corner,pin,size}=config;
   queue=queue.then(async()=>{
    if(rev!==serial)return false;
    try{
-    const r=await desktop().float_mode(next,corner,pin,size);
+    // Older installations implement only the immediate, four-argument method.
+    const api=desktop(),method=glide&&api.float_glide?'float_glide':'float_mode';
+    const r=await api[method](next,corner,pin,size);
     if(rev!==serial)return false;
     if(!r?.ok||r.state!==next)throw Error(r?.error||'无法切换悬浮窗，请稍后重试。');
     return true
@@ -75,14 +84,106 @@ window.FloatLink=(()=>{
   });
   return queue
  }
- function change(next){
+ function stopFlight(){
+  const current=flight;flight=null;
+  if(!current)return;
+  current.forEach(job=>job.cancel());
+  frame.classList.remove('fl-moving','fl-carry','fl-sizing')
+ }
+ function bounds(){
+  const node=state==='full'&&!frame.classList.contains('fl-moving')?$('main'):frame;
+  const box=node.getBoundingClientRect();
+  const logo=frame.classList.contains('fl-carry')?carrier:
+   $(state==='full'?'aside .mark':state==='open'?'#floatBar .fl-halo':'#floatExpand .fl-halo');
+  const mark=logo.getBoundingClientRect();
+  const pose=mark.width&&mark.x>=0&&mark.x<innerWidth?
+   'translate('+(mark.x-box.x)+'px,'+(mark.y-box.y+(mark.height-mark.width)/2)+'px) scale('+(mark.width/32)+')':null;
+  return {box,pose,radius:Math.min(parseFloat(getComputedStyle(node).borderTopLeftRadius)||0,box.height/2)}
+ }
+ // A shorter line after rewrapping can hide the sliver of the original first
+ // row. Preserve it for the return trip only while this exact view is untouched.
+ function capture(){
+  const view=window.LinkReading?.capture(),last=returnPoint?.view;
+  if(view&&last&&['room','term','top','id','offset','end'].every(k=>last[k]===view[k]))
+   return returnPoint.anchor;
+  return view
+ }
+ function restore(anchor){
+  if(!anchor||!window.LinkReading?.restore(anchor))return;
+  if(state==='open')returnPoint={anchor,view:window.LinkReading.capture()}
+ }
+ function moved(){
+  returnPoint=null;
+  if(settle)settle.anchor=null
+ }
+ function resized(){
+  if(!settle)return;
+  clearTimeout(settle.timer);
+  settle.timer=setTimeout(()=>finishResize(true),100)
+ }
+ function finishResize(apply=false){
+  if(!settle)return;
+  clearTimeout(settle.timer);
+  if(apply)restore(settle.anchor);
+  frame.classList.remove('fl-layout');settle=null
+ }
+ // Move the actual clipping surface. Its contents lay out once at their final
+ // width, so wrapping, scroll offsets and hit testing stay in real CSS pixels.
+ // Sampling before cancellation also makes a reversal start on the visible edge.
+ function morph(from,prev,next,useDesktop){
+  const jobs=flight=[];
+  const run=(node,keys,ms,delay=0,curve)=>{
+   const job=LinkMotion.animate(node,keys,ms,delay,curve);
+   if(job)jobs.push(job)
+  };
+  const mini=collapsed(next),notice=mini&&collapsed(prev);
+  const ms=notice?200:mini?260:300,curve='cubic-bezier(.24,.74,.22,1)';
+  const dest=bounds();
+  if(next!=='full')frame.classList.add('fl-sizing');
+  // Only the public M mark travels. It remains sharp throughout and does not
+  // require a snapshot of the outgoing room, account or message history.
+  if(prev!==next&&from.pose&&dest.pose&&(!useDesktop||next!=='full'&&prev!=='full')){
+   frame.classList.add('fl-carry');
+   run(carrier,[{transform:from.pose},{transform:dest.pose}],ms,0,curve)
+  }
+  if(!useDesktop){
+   frame.classList.add('fl-moving');
+   const {box:to,radius}=dest,a=from.box;
+   const x=next==='full'||config.corner[1]==='l'?'left':'right';
+   const y=next==='full'||config.corner[0]==='t'?'top':'bottom';
+   const shape=(b,r)=>({width:b.width+'px',height:b.height+'px',borderRadius:r+'px',
+    transform:'translate('+(b[x]-to[x])+'px,'+(b[y]-to[y])+'px)'});
+   run(frame,[shape(a,from.radius),shape(to,radius)],ms,0,curve)
+  }
+  if(prev!==next){
+   // No message snapshots are made. Content vanishes immediately on collapse.
+   const fade=[{opacity:0},{opacity:1}];
+   if(mini){
+    run(capsule,fade,notice?135:145,notice?30:90)
+   }else{
+    if(next==='open')run($('#floatBar'),fade,145,30);
+    run($('main'),fade,195,70)
+   }
+  }
+  const finish=()=>{if(flight===jobs)stopFlight()};
+  Promise.allSettled(jobs.map(job=>job.finished)).then(finish)
+ }
+ function change(next,instant=false){
   if(next!=='full'&&(!ready()||dlg.open))return Promise.resolve(false);
   const prev=state,rev=++serial;
   if(next!=='full')preferences(me.id);
   const useDesktop=next==='full'?root.hasAttribute('data-float-native'):native();
+  const glide=!instant&&ready()&&!reduced()&&LinkMotion.enabled();
+  const from=glide?bounds():null;
+  if(!collapsed(prev)&&ready()&&!instant)parked=settle?.anchor||capture();
+  finishResize();stopFlight();returnPoint=null;
   if(next!=='alert')clearAlert();
+  frame.classList.add('fl-layout');
   state=next;
   if(next==='full'){
+   // The returning grid must use its final rail width on the very first
+   // measurement, rather than animating from the compact 100% sidebar.
+   if(glide&&!useDesktop)frame.classList.add('fl-moving');
    for(const name of ['float','floatCorner','floatSize','floatNative','floatStill'])delete root.dataset[name];
    badge.hidden=true;badge.textContent='';expand.setAttribute('aria-label','展开聊天');
    if(focusWas&&ready()&&active)setFocusView(true);
@@ -104,25 +205,34 @@ window.FloatLink=(()=>{
   if(next==='mini'&&prev!=='alert')expand.focus({preventScroll:true});
   else if(next==='open')$('#floatShrink').focus({preventScroll:true});
   else if(next==='full'&&ready())$(active?'#floatQuick':'#floatHome')?.focus({preventScroll:true});
-  if(next==='open'&&!reduced()&&prev!==next){
-   const pane=$('#room').hidden?$('aside'):$('#room');
-   LinkMotion.animate(pane,[{opacity:.35,transform:'translateY(7px)'},{opacity:1,transform:'none'}],275)
+  if(glide)morph(from,prev,next,useDesktop);
+  if(!collapsed(next)&&!instant){
+   restore(parked);
+   if(useDesktop){
+    // Client dimensions settle asynchronously, after the native acknowledgement.
+    settle={anchor:parked,timer:setTimeout(()=>finishResize(true),500)}
+   }
+   parked=null
   }
-  if((next==='mini'||next==='alert')&&!reduced()&&prev!==next)
-   LinkMotion.animate(capsule,[{opacity:.78,transform:'scale(.95)'},{opacity:1,transform:'none'}],270);
-  return bridge(next,rev,useDesktop)
+  if(!collapsed(next))void $('#room').offsetWidth;
+  if(!settle)frame.classList.remove('fl-layout');
+  return bridge(next,rev,useDesktop,glide)
  }
  function reset(){
-  clearAlert();
-  if(state!=='full')change('full');
+  clearAlert();finishResize();stopFlight();parked=returnPoint=null;countMotion?.cancel();
+  if(state!=='full')change('full',true);
   owner=null;config={...defaults}
  }
- function open(){
+ async function open(){
   if(!ready()||owner!==me.id)return reset();
-  const room=target&&rooms.find(r=>r.id===target);
-  change('open');
-  if(room&&active?.id!==room.id)openRoom(room);
-  else if(active&&firstUnread()&&$('#lookup').hidden)jumpUnread()
+  const room=target&&rooms.find(r=>r.id===target),messageId=lastMessage;
+  if(!await change('open')||!room||!ready()||owner!==me.id||state!=='open')return;
+  moved();
+  try{
+   if(window.LinkRevealAlert)await window.LinkRevealAlert(room.id,messageId);
+   else if(active?.id!==room.id)await openRoom(room);
+   else jumpUnread()
+  }catch(e){if(ready()&&owner===me.id)toast(e)}
  }
  function toggle(){
   if(!ready()||dlg.open)return;
@@ -162,12 +272,17 @@ window.FloatLink=(()=>{
   bar.append(halo(),branding(),openSettings,
    control('floatRestore','还原主窗口','restore',()=>change('full')),
    control('floatShrink','收起悬浮窗','shrink',toggle));
-  $('main').before(capsule,bar);
+  frame=el('div');frame.id='floatFrame';
+  carrier=halo();carrier.id='floatMark';
+  const main=$('main');main.before(frame);frame.append(capsule,bar,main,carrier);
+  window.addEventListener('resize',()=>{resized();if(frame.classList.contains('fl-moving'))stopFlight()});
+  for(const event of ['wheel','pointerdown','input','keydown'])
+   main.addEventListener(event,moved,{capture:true,passive:true});
   new MutationObserver(refresh).observe($('nav'),{childList:true});
   const watch=new MutationObserver(()=>{if(state!=='full'&&!ready())reset()});
   for(const n of [$('#gate'),$('main')])watch.observe(n,{attributes:true,attributeFilter:['hidden','inert']});
   document.addEventListener('click',e=>{
-   if(state!=='full'&&e.target.closest('#prefs,#guideReplay'))change('full')
+   if(state!=='full'&&e.target.closest('#guideReplay'))change('full')
   },true);
   document.addEventListener('keydown',e=>{
    if(state==='full'||dlg.open||e.isComposing)return;
@@ -180,7 +295,8 @@ window.FloatLink=(()=>{
  function settings(){
   if(!ready())return;
   const previous=state==='alert'?'mini':state,id=me.id,options={...preferences(id)},hasBridge=native();
-  if(previous!=='full')change('full');
+  // A real modal, in the invoking frame. Escape, backdrop and X simply discard
+  // the local options object and restore focus without a native window change.
   const sheet=el('section');sheet.id='floatEditor';
   const preview=el('div','','fl-preview');
   preview.setAttribute('aria-hidden','true');
@@ -193,7 +309,7 @@ window.FloatLink=(()=>{
   const reminder=el('div','','fl-subset');
   const location=el('div','','fl-positions');location.setAttribute('role','group');location.setAttribute('aria-label','停靠位置');
   const palette=el('div','','fl-choices');
-  let example='mini';
+  let example=previous==='open'?'open':'mini';
   function render(){
    preview.dataset.view=example;preview.dataset.size=options.size;preview.dataset.corner=options.corner;
    preview.classList.toggle('quiet',!options.motion||LinkMotion.reduced);
@@ -210,6 +326,8 @@ window.FloatLink=(()=>{
    for(const [v,t] of values){
     const b=button(t,()=>{
      if(k==='example')example=v;else options[k]=v;
+     if(k==='seconds')example='alert';
+     if(k==='size'&&example==='alert')example='open';
      render()
     },'','');
     b.dataset.option=k;b.dataset.value=v;b.title=t;group.append(b)
@@ -243,6 +361,7 @@ window.FloatLink=(()=>{
   }
   const actions=el('div','','fl-actions');
   if(previous==='full')actions.append(button('仅保存',()=>save('full'),'floatSave','secondary'));
+  else actions.append(button('取消',()=>dlg.close(),'floatCancel','secondary'));
   actions.append(button(previous==='full'?'保存并收起':'保存并返回悬浮窗',()=>save(previous==='full'?'mini':previous),'floatApply','primary'));
   sheet.append(preview,segmented('预览效果','example',[['mini','收起'],['open','展开'],['alert','提醒']]),palette,note,actions);
   render();modal('悬浮窗',sheet);dlg.scrollTop=0

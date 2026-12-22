@@ -1,4 +1,6 @@
-# MakeRealm Link cloud 2.7
+# MakeRealm Link cloud 2.8
+
+Version 2.8 reuses the 2.7 database schema. Include the new `reading.js`, `continuity.css` and `interaction.css` assets when updating the Worker.
 
 This folder mirrors the application code of the hosted Worker. It contains no site credentials or user records.
 
@@ -35,7 +37,7 @@ The [Python service](../docs/deploy.md) creates its own SQLite tables at startup
 
 ## Deployment checks
 
-1. Verify that `/api/health` reports version `2.7` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
+1. Verify that `/api/health` reports version `2.8` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
 2. Check the gallery image, chat view and the three-step tour. Users can preview the tour before login and replay it in Settings. On first entry, it opens automatically if the account has no rooms and the user did not follow an invitation. Skipping or completing it sets a per-account flag in browser storage.
 3. Save a display name of up to 24 characters and a photo through the profile editor. `POST /api/profile` accepts a JSON body up to 48 KiB. Photos are cropped locally to 128 × 128 pixels and limited to 32 KiB of JPEG data. Keep `blob:` and `data:` in the image policy. Keep authenticated portrait responses out of shared caches.
 4. Check that the owner and a current member of a shared room can view the portrait. A signed-in account with no shared room should receive a 404 for that portrait URL. Display names and avatars are visible to the server even in encrypted rooms.

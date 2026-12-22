@@ -1,0 +1,158 @@
+/* MakeRealm Link 2.8 · material boundaries and reading surfaces */
+:root{--read-muted:#444f68;--tile:#fff6;--ink-edge:#4157792b;--realm-ink:#29426d}
+:root[data-theme=dark]{--read-muted:#c0cce1;--tile:#cbd8ff0b;--ink-edge:#eaf1ff26;--realm-ink:#dce7ff}
+aside nav small,aside nav time,aside #status,#room #meta,#room .date,#room #list .item small time{color:var(--read-muted)}
+aside nav time,#room #list .item time{font-size:.78rem;font-variant-numeric:tabular-nums}
+aside nav small,aside #status{font-size:.875rem}
+aside footer{background:linear-gradient(to bottom,transparent,var(--tile))}
+aside nav button:not(.active):not(:hover){background:color-mix(in srgb,var(--tile) 34%,transparent)}
+aside nav button .row small{font-weight:450}
+aside nav button.quiet strong:after{content:'静音';font-size:.75rem;font-weight:450;color:var(--read-muted);margin-inline-start:7px}
+.avatar.realm[data-palette]{
+ --h:calc(212deg + var(--shift,0deg));isolation:isolate;position:relative;overflow:hidden;
+ background:linear-gradient(145deg,hsl(calc(var(--h) - 12deg) 42% 56%),hsl(var(--h) 38% 32%));
+ box-shadow:inset 0 1px 1.5px #fff8,inset 0 0 2px #1a243734,0 2px 4px #17253e18;
+ color:white;border-radius:33%;display:inline-grid;place-items:center
+}
+.avatar.realm:before{content:"";position:absolute;inset:-20%;background:radial-gradient(closest-side at 26% 12%,#fff6,transparent),linear-gradient(133deg,transparent 35%,#ffffff1f 44%,transparent 69%);transform:rotate(16deg);transition:transform .5s var(--ease)}
+.avatar.realm[data-palette="1"]{--shift:37deg}.avatar.realm[data-palette="2"]{--shift:-34deg}
+.avatar.realm[data-palette="3"]{--shift:119deg}.avatar.realm[data-palette="4"]{--shift:-17deg}
+.avatar.realm[data-palette="5"]{--shift:-48deg}.avatar.realm[data-palette="6"]{--shift:19deg}
+.avatar.realm[data-palette="7"]{--shift:55deg}.avatar.realm[data-palette="8"]{--shift:-22deg}
+.avatar.realm[data-palette="9"]{--shift:123deg}.avatar.realm[data-palette="10"]{--shift:-57deg}
+.avatar.realm[data-palette="11"]{--shift:78deg}
+.avatar.realm .monogram{position:relative;font:560 1.06rem/1 system-ui,"Microsoft YaHei",sans-serif;text-shadow:0 .5px 3px #1d293344}
+nav button:hover .realm:before{transform:translate(20%,8%) rotate(30deg)}
+.blank .realm .monogram{font-size:1.6rem}
+#room #resumeSearch{
+ flex:none;gap:8px;align-self:flex-start;margin:6px var(--gutter) 0;padding:6px 14px;border:1px solid var(--ink-edge);
+ font-size:.875rem;color:var(--realm-ink);background:var(--tile);border-radius:22px
+}
+#room #resumeSearch:hover{background:var(--active)}
+#resumeSearch svg{width:16px;height:16px}
+#timeline{overflow-anchor:none}
+.historyPlaceholder{padding-block:18px;display:grid;gap:30px;opacity:.75;pointer-events:none}
+.historyPlaceholder div{
+ width:min(460px,78%);height:48px;
+ background:radial-gradient(circle at 16px 17px,currentColor 15px,transparent 16px) no-repeat,
+ linear-gradient(currentColor,currentColor) 50px 5px/22% 9px no-repeat,
+ linear-gradient(currentColor,currentColor) 50px 29px/calc(100% - 56px) 12px no-repeat;
+ color:var(--read-muted);opacity:.135
+}
+.historyPlaceholder div:nth-child(2){width:44%}.historyPlaceholder div:nth-child(3){width:66%}.historyPlaceholder div:last-child{width:53%}
+:root:not(.still) .historyPlaceholder{animation:breath28 1.6s ease-in-out infinite alternate}
+@keyframes breath28{from{opacity:.5}to{opacity:1}}
+#panel:has(.prefGroup){gap:13px;padding-block:6px 20px}
+dialog:has(.prefGroup){width:min(452px,94vw);scrollbar-width:thin}
+dialog:has(.prefGroup)>header{padding-block:13px;backdrop-filter:blur(26px)}
+.prefGroup{display:flex;flex-direction:column;border-radius:18px;padding:6px 14px 5px;border:1px solid var(--hairline);background:var(--tile);box-shadow:inset 0 1px #ffffff26}
+.prefGroup h4{color:var(--read-muted);font-size:.875rem;font-weight:500;margin:4px 1px 1px}
+.prefGroup .prefAction,.prefGroup .themeLine{gap:11px;width:100%;padding:9px 2px;min-height:44px;font-size:1rem;line-height:1.4;color:var(--fg);border-radius:0;font-weight:500;justify-content:start}
+.prefGroup :is(.prefAction,.themeLine)+.prefAction{border-top:1px solid var(--line)}
+.prefGroup .prefAction>span:first-child:not(.avatar){display:grid;place-items:center;width:25px;color:var(--realm-ink)}
+.prefGroup .avatar{width:26px;height:26px}
+.prefGroup .prefAction:hover{color:var(--link);background:none}
+.prefGroup .prefAction small{margin-left:auto;max-width:38%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--read-muted);font-size:.82rem}
+#panel .prefGroup p,.linkVersion p{font-size:.86rem;line-height:1.55;color:var(--read-muted);margin:6px 0 8px}
+.linkVersion{text-align:center;overflow-wrap:anywhere}
+#panel .linkVersion p{margin:0}
+#panel .prefGroup .themeLine{justify-content:space-between;padding:5px 1px}
+#panel .prefGroup .themes{margin-left:auto}
+#panel .themes [aria-pressed=true]{color:var(--fg);box-shadow:var(--lens),inset 0 0 0 1.3px var(--realm-ink)}
+#panel .prefGroup #reduceMotion{position:relative;justify-content:flex-start;padding-right:49px}
+#panel .prefGroup #reduceMotion:before,#panel .prefGroup #reduceMotion:after{content:'';position:absolute;inset:auto 1px auto auto;width:40px;height:24px;border-radius:24px;background:#707e954f}
+#panel .prefGroup #reduceMotion:after{background:white;width:20px;height:20px;right:19px;box-shadow:0 1px 4px #15234538;transition:transform .24s var(--ease)}
+#panel .prefGroup #reduceMotion[aria-pressed=true]:before{background:#3367b1}
+#panel .prefGroup #reduceMotion[aria-pressed=true]:after{transform:translateX(16px)}
+#panel .prefGroup button:focus-visible{outline:2px solid var(--link);outline-offset:0}
+@media(max-width:430px){
+ #panel:has(.prefGroup){padding:6px 14px 18px;gap:12px}
+ .prefGroup{padding-inline:12px}.prefGroup .prefAction small{max-width:28%}
+}
+@media(prefers-reduced-motion:reduce){.historyPlaceholder{animation:none!important}}
+.still .avatar.realm:before,.still #reduceMotion:after{transition:none!important}
+#room #composer .controls #send.retry{min-width:56px;width:auto;padding-inline:12px;font-size:.875rem;border-radius:24px}
+#room #attachment button[disabled]{opacity:.45}
+/* The conversation occupies the whole window. Only navigation floats over
+   the reading surface; its inset collapses with the rail in focus mode. */
+:root:not([data-float]) main{
+ --page-veil:linear-gradient(124deg,#fbfcffda,#fffffff6 48%,#f5faffef);
+ --rail-skin:linear-gradient(155deg,#ffffffc7,#f3f5f9a3 46%,#e8eff9a3 100%);
+ --rail-rim:inset 0 1px 1px #fff,inset 0 0 0 1px #fff9,0 1px 2px #192e5209,0 9px 32px -13px #253d6621,0 0 0 .6px #132e5714;
+ --rail-choice:#ffffffcb;--rail-over:#ffffff54;--rail-glow:#8ba7d220;
+ --rail-selection:inset 0 1px 1px #fff,0 0 0 .6px #1d355515,0 2px 9px #1e395510;
+ --rail-accent:#c8b7da38;--read-muted:#45536b
+}
+:root[data-theme=dark]:not([data-float]) main{
+ --page-veil:linear-gradient(124deg,#0c121ff0,#101622f6 48%,#101a2af0);
+ --rail-skin:linear-gradient(142deg,#3941548f,#2e394e78 42%,#26314588);
+ --rail-rim:inset 0 1px 1px #ffffff25,inset 0 0 0 1px #c9dfff10,0 8px 25px -12px #070e1c88;
+ --rail-choice:#a5c0f12b;--rail-over:#cfe1fe10;--rail-glow:#6ea0db13;
+ --rail-selection:inset 0 1px 1px #fff3,0 1px 5px #080e181a;
+ --rail-accent:#a08fe31a;--read-muted:#b6c3d6
+}
+:root:not([data-float]) main::before{
+ background:var(--page-veil);backdrop-filter:blur(34px) saturate(.88)
+}
+:root:not([data-float]) main :is(#room,#welcome){
+ margin:0;border-radius:0;box-shadow:none;background:transparent;transition:none
+}
+:root:not([data-float]) main #room header{border-bottom:0}
+:root:not([data-float]) main #room header:after{
+ content:'';pointer-events:none;position:absolute;bottom:0;left:var(--gutter);right:var(--gutter);
+ height:1px;background:linear-gradient(90deg,transparent,var(--line) 14%,var(--line) 86%,transparent);opacity:.65
+}
+:root:not([data-float]) aside nav button:not(.active):not(:hover){box-shadow:none;background:transparent}
+:root:not([data-float]) aside nav button:not(.active):hover{background:var(--rail-over)}
+:root:not([data-float]) aside nav>button.active:not(.arriving),
+:root:not([data-float]) aside nav>button.active.arriving:before{
+ background:var(--rail-choice);box-shadow:var(--rail-selection);backdrop-filter:none
+}
+:root:not([data-float]) aside footer{background:none}
+:root:not([data-float]) .avatar.realm[data-palette]{filter:saturate(.72)}
+:root:not([data-float]) aside .field{border-color:transparent;background:var(--chip);box-shadow:inset 0 1px 3px #11274d0c,0 1px #fff2}
+:root:not([data-float]) aside .field:focus-within{background:var(--tile);box-shadow:inset 0 0 0 1.3px var(--stroke)}
+@media(min-width:681px){
+ :root:not([data-float]) main{--inset:clamp(9px,1vw,16px);--float-gap:calc(var(--inset) + 2px)}
+ :root:not([data-float]) main aside{
+  margin:var(--inset) 2px var(--inset) var(--inset);width:calc(var(--rail) - var(--float-gap));
+  border:0;border-radius:clamp(21px,2vw,29px);position:relative;z-index:2;
+  background:radial-gradient(ellipse 120% 45% at 0% 36%,var(--rail-accent),transparent),
+   radial-gradient(ellipse 130% 46% at 96% 100%,var(--rail-glow),transparent),var(--rail-skin);
+  box-shadow:var(--rail-rim);backdrop-filter:blur(28px) saturate(116%);-webkit-backdrop-filter:blur(28px) saturate(116%)
+ }
+ :root:not([data-float]) .focusView aside{transform:translateX(calc(-100% - var(--inset)))}
+ :root:not([data-float]) aside header{height:70px;padding-inline:20px 17px}
+ :root:not([data-float]) aside header strong{font-size:1.16rem}
+ :root:not([data-float]) aside .field{margin-inline:15px}
+ :root:not([data-float]) aside nav{padding-inline:10px}
+ :root:not([data-float]) aside nav>button{margin-bottom:2px;padding:10px;gap:11px;border-radius:17px;min-height:70px}
+ :root:not([data-float]) aside nav strong{font-weight:560}
+ :root:not([data-float]) aside nav .realm{width:41px;height:41px}
+ :root:not([data-float]) aside footer{margin-inline:15px;padding-block:13px;gap:2px}
+ :root:not([data-float]) #room header{height:90px;padding:4px 30px 0}
+}
+@media(min-width:681px) and (max-width:1080px){
+ :root:not([data-float]) main{--rail:clamp(250px,28.5vw,290px)}
+ :root:not([data-float]) main aside header{height:60px;padding-inline:13px 11px;gap:6px}
+ :root:not([data-float]) aside header strong{font-size:1rem}
+ :root:not([data-float]) aside .field{margin-inline:11px}
+ :root:not([data-float]) aside nav{padding-inline:7px}
+ :root:not([data-float]) aside nav>button{min-height:64px;gap:9px;padding:9px 7px}
+ :root:not([data-float]) aside nav small{font-size:.84rem}
+ :root:not([data-float]) aside footer{margin-inline:10px;gap:0}
+ :root:not([data-float]) aside footer button:not(#portrait){padding-inline:7px}
+ :root:not([data-float]) #room header{height:76px;padding-inline:15px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ :root:not([data-float]) main::before{background:var(--canvas);backdrop-filter:none}
+ :root:not([data-float]) main aside{background:var(--surface);backdrop-filter:none}
+ :root:not([data-float]) aside nav>button.active{outline:1px solid var(--fg);outline-offset:-2px}
+}
+/* Keep settings by their invoking panel in a browser, as in the native window. */
+:root[data-float=open]:not([data-float-native]) dialog:has(#floatEditor){
+ margin:0;top:auto;left:auto;right:var(--fl-x);bottom:var(--fl-y);
+ width:var(--fl-width);max-height:var(--fl-height);border-radius:var(--fl-radius)
+}
+:root[data-float=open][data-float-corner^=t]:not([data-float-native]) dialog:has(#floatEditor){bottom:auto;top:var(--fl-y)}
+:root[data-float=open][data-float-corner$=l]:not([data-float-native]) dialog:has(#floatEditor){right:auto;left:var(--fl-x)}

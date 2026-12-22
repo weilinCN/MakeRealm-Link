@@ -21,12 +21,32 @@ const Guide=(()=>{
    $('#changeScene').title=name;$('#changeScene').setAttribute('aria-label',name);
    canvas.hidden=!lake;gl.hidden=true;sync()
   }
-  $('#changeScene').onclick=()=>{
-   lake=!lake;age=0;
-   try{localStorage.setItem('mrl-light',lake?'lake':'prism')}catch{}
-   scene()
+  // Decode before changing the scene. A second click cancels a pending
+  // choice, even if the previous bitmap is still loading.
+  let requested=lake,cycle=0,dissolve;
+  $('#changeScene').onclick=async()=>{
+   requested=!requested;
+   const ticket=++cycle,target=requested;
+   dissolve?.skipTransition();
+   if(target===lake)return;
+   const image=new Image();image.src=target?'/shore.webp':'/prism.webp';
+   try{await image.decode()}catch{
+    if(ticket===cycle){requested=lake;toast('暂时无法载入背景，请稍后重试')}
+    return
+   }
+   const change=()=>{
+    if(ticket!==cycle)return;
+    lake=target;age=0;
+    try{localStorage.setItem('mrl-light',lake?'lake':'prism')}catch{}
+    scene()
+   };
+   if(ticket!==cycle)return;
+   if(!LinkMotion.enabled()||!document.startViewTransition||gate.hidden){change();return}
+   const job=dissolve=document.startViewTransition(change);
+   job.ready.catch(()=>{});
+   job.finished.then(()=>{if(job===dissolve)dissolve=null})
   };
-  let paused=false,frame=0,last=0,time=0;
+  let paused=false,frame=0,last=0,time=0,warm=0;
   try{paused=localStorage.getItem('mrl-art')==='paused'}catch{}
   const glow=(x,y,r,alpha)=>{
    const g=c.createRadialGradient(x,y,0,x,y,r);
@@ -37,13 +57,27 @@ const Guide=(()=>{
    frame=0;
    if(paused||gate.hidden||!LinkMotion.enabled())return;
    frame=requestAnimationFrame(draw);
-   if(t-last<(age>2?57:31))return;
-   const dt=Math.min(t-last,150)*.001;last=t;
+   // Paint the static background immediately. Compile WebGL only once
+   // the form has painted and the first interaction has settled.
+   if(!lake&&!render){
+    if(!warm)warm=t;
+    if(t-warm<140||moves.size)return;
+    try{render=Prism.renderer(gl)}catch{}
+    if(!render){broken=true;sync();return}
+    last=t
+   }
+   const tracking=!lake&&(Math.abs(tx-px)+Math.abs(ty-py)>.008);
+   if(t-last<(moves.size?65:tracking?15:age>2?57:31))return;
+   const dt=Math.min(t-last,95)*.001;last=t;
    if(!lake){
-    if(!render||broken)return;
-    age+=dt;px+=(tx-px)*.09;py+=(ty-py)*.09;
+    const blend=1-Math.exp(-dt*7);
+    age+=dt;px+=(tx-px)*blend;py+=(ty-py)*blend;
     render(Math.max(0,age-1.55)*.61,Math.min(1,age/1.82),px,py);
-    gl.hidden=false;return
+    if(gl.hidden){
+     gl.hidden=false;
+     LinkMotion.animate(gl,[{opacity:0},{opacity:1}],270)
+    }
+    return
    }
    time+=dt;
    c.clearRect(0,0,820,941);
@@ -58,17 +92,14 @@ const Guide=(()=>{
    }
   }
   function sync(){
+   if(!LinkMotion.enabled()||gate.hidden)dissolve?.skipTransition();
    cancelAnimationFrame(frame);frame=0;
-   if(!lake&&!render&&!broken&&!gate.hidden&&(!form.hidden||started)&&LinkMotion.enabled()&&!paused){
-    try{render=Prism.renderer(gl);broken=!render}catch{broken=true}
-   }
    btn.hidden=LinkMotion.reduced||(lake?!c:broken);btn.title=paused?'播放光影':'暂停光影';btn.setAttribute('aria-label',btn.title);btn.setAttribute('aria-pressed',String(paused));
-   if(!gate.hidden&&!paused&&!btn.hidden&&LinkMotion.enabled()){
-    if(!lake&&render){render(Math.max(0,age-1.55)*.61,Math.min(1,age/1.82),px,py);gl.hidden=false}
+   if(!gate.hidden&&(!form.hidden||started)&&!paused&&!btn.hidden&&LinkMotion.enabled()){
     frame=requestAnimationFrame(draw)
    }
    else if(!lake){if(LinkMotion.reduced||gate.hidden)gl.hidden=true}
-   else if(LinkMotion.reduced)c.clearRect(0,0,1672,941)
+   else if(LinkMotion.reduced)c?.clearRect(0,0,1672,941)
   }
   btn.onclick=()=>{paused=!paused;try{localStorage.setItem('mrl-art',paused?'paused':'auto')}catch{}sync()};
   new MutationObserver(sync).observe(gate,{attributes:true,attributeFilter:['hidden']});
@@ -77,27 +108,103 @@ const Guide=(()=>{
   document.addEventListener('visibilitychange',sync);scene()
  }
  const key=()=>'mrl-guide-1:'+me.id;
+ // Read the visible geometry first, including an interrupted transition. Then
+ // cancel only the entry animations. Password fields are never cloned.
+ const moves=new Set(),ease='cubic-bezier(.22,.74,.18,1)';
+ const bounds=node=>node?.getBoundingClientRect();
+ const shown=r=>r?.width>0&&r.height>0&&r.bottom>=0&&r.top<innerHeight;
+ let returnScroll=0;
+ function move(target,frames,ms=320,delay=0){
+  const job=LinkMotion.animate(target,frames,ms,delay,ease);
+  if(job){
+   moves.add(job);
+   const clear=()=>moves.delete(job);job.finished.then(clear,clear)
+  }
+  return job
+ }
+ function stopMoves(){
+  for(const job of moves)job.cancel();
+  moves.clear()
+ }
+ function measure(panel,submit){
+  if(!LinkMotion.enabled()||panel.hidden)return;
+  const box=bounds(panel),button=bounds(submit),items=new Map();
+  if(!shown(box))return;
+  for(const node of panel.children)items.set(node,bounds(node));
+  stopMoves();
+  return {box,button,items}
+ }
+ function measureAuth(){return LinkMotion.enabled()?measure(form,$('#enter')):{}}
+ // Keep text and icons at their physical size while the translucent sheet
+ // changes dimensions. Only compositor transforms and opacity are animated.
+ function morph(previous,panel,submit,ms){
+  if(!previous||!LinkMotion.enabled())return;
+  const {box,items,button}=previous,now=bounds(panel);
+  if(!shown(box)||!shown(now))return;
+  const sx=box.width/now.width,sy=box.height/now.height;
+  const close=sx>.7&&sx<1.4&&sy>.67&&sy<1.5&&Math.abs(box.top-now.top)<190;
+  const parts=Array.from(panel.children,node=>[node,bounds(node)]);
+  if(close){
+   move(panel,[
+    {transformOrigin:'0 0',transform:'translate('+(box.x-now.x)+'px,'+(box.y-now.y)+'px) scale('+sx+','+sy+')'},
+    {transformOrigin:'0 0',transform:'none'}
+   ],ms)
+  }else move(panel,[{opacity:.45},{opacity:1}],210);
+  for(const [node,r] of parts){
+   if(!shown(r))continue;
+   const old=items.get(node)||(node.contains(submit)?button:null);
+   if(!close||!shown(old)||Math.abs(old.y-r.y)>195||Math.abs(old.x-r.x)>80){
+    const shared=items.has(node);
+    move(node,[{opacity:shared?0:.08,translate:'0 7px'},{opacity:1,translate:'0 0'}],245,close&&shared?ms*.19:0);
+    continue
+   }
+   const frames=[0,.25,.5,.75,1].map(t=>{
+    const x=sx+(1-sx)*t,y=sy+(1-sy)*t;
+    const dx=(old.x-box.x)*(1-t)+(r.x-now.x)*t;
+    const dy=(old.y-box.y)*(1-t)+(r.y-now.y)*t;
+    return {transformOrigin:'0 0',translate:(dx/x-r.x+now.x)+'px '+(dy/y-r.y+now.y)+'px',scale:((1-t)*old.width/r.width+t)/x+' '+(1/y)}
+   });
+   move(node,frames,ms)
+  }
+ }
+ function changeAuth(previous){
+  const swap=$('.switch [aria-pressed=false]');
+  if(register&&$('#pwd').clientWidth<177)$('#pwd').placeholder=passwordRange;
+  if(swap&&(document.activeElement===document.body||document.activeElement.matches('.switch button')))swap.focus({preventScroll:true});
+  // Keep the active switch reachable without scrolling a long form by hand.
+  if(swap&&bounds(swap).bottom>innerHeight)swap.scrollIntoView({block:'nearest',behavior:'instant'});
+  morph(previous,form,$('#enter'),340)
+ }
+ function restoreLogin(){
+  const previous=measure(journey,next);
+  reset();gate.scrollTop=returnScroll;
+  const preview=$('#tourPreview'),r=bounds(preview);
+  if(r.top<0||r.bottom>innerHeight)gate.scrollTop=0;
+  preview.focus({preventScroll:true});
+  morph(previous,form,$('#enter'),380)
+ }
  function reset(){
+  stopMoves();
   started=false;leaving?.cancel();leaving=null;flight?.remove();flight=null;
-  journey.hidden=true;page.replaceChildren();gate.inert=false;gate.removeAttribute('data-step');$('main').inert=false;form.hidden=false
+  journey.hidden=true;page.replaceChildren();gate.inert=false;gate.removeAttribute('data-step');$('main').inert=false;form.hidden=false;
+  gate.scrollTop=0
  }
  function finish(){
   if(!started)return;
+  if(!me){restoreLogin();return}
   started=false;
-  if(!me){
-   reset();$('#tourPreview').focus({preventScroll:true});return
-  }
   try{localStorage.setItem(key(),'done')}catch{}
   const from=$('#guideFace'),to=$('#avatar');
-  const a=from?.getBoundingClientRect(),b=to.getBoundingClientRect();
-  gate.inert=true;$('main').inert=false;
+  const a=bounds(from),b=bounds(to);
+  stopMoves();gate.inert=true;$('main').inert=false;
   if(a?.width&&b.width&&LinkMotion.enabled()&&a.top>=0&&a.bottom<innerHeight){
    const clone=flight=from.cloneNode(true);clone.removeAttribute('id');clone.setAttribute('aria-hidden','true');
    Object.assign(clone.style,{position:'fixed',zIndex:18,pointerEvents:'none',left:a.x+'px',top:a.y+'px',width:a.width+'px',height:a.height+'px',transformOrigin:'0 0',fontSize:getComputedStyle(from).fontSize});
    document.body.append(clone);from.style.visibility='hidden';
-   const job=LinkMotion.animate(clone,[{transform:'none'},{transform:'translate('+(b.x-a.x)+'px,'+(b.y-a.y)+'px) scale('+b.width/a.width+')'}],610,0,'cubic-bezier(.53,0,.15,1)');
-   LinkMotion.animate(to,[{opacity:0},{opacity:0,offset:.93},{opacity:1}],610);
-   job?.finished.then(()=>clone.remove(),()=>clone.remove())
+   const job=LinkMotion.animate(clone,[{transform:'none'},{transform:'translate('+(b.x-a.x)+'px,'+(b.y-a.y)+'px) scale('+b.width/a.width+')'} ],475,0,'cubic-bezier(.42,0,.17,1)');
+   LinkMotion.animate(to,[{opacity:0},{opacity:0,offset:.93},{opacity:1}],475);
+   const clear=()=>{clone.remove();if(flight===clone)flight=null};
+   if(job)job.finished.then(clear,clear);else clear()
   }
   const job=leaving=LinkMotion.animate(gate,[{opacity:1},{opacity:0}],435,0,'cubic-bezier(.42,0,.28,1)');
   LinkMotion.animate(journey,[{transform:'none'},{transform:'translateY(-14px) scale(.94)',opacity:0}],310);
@@ -113,15 +220,25 @@ const Guide=(()=>{
   if(dlg.open)dlg.close();
   if(started||$('#enter').disabled&&!me)return;
   started=true;leaving?.cancel();leaving=null;flight?.remove();
-  $('main').inert=true;gate.hidden=false;form.hidden=true;journey.hidden=false;
+  const entering=!!me&&$('#enter').disabled;
+  if(entering)gate.hidden=false;
+  const previous=measureAuth();
+  returnScroll=gate.scrollTop;
+  $('main').inert=true;gate.hidden=false;gate.inert=false;form.hidden=true;journey.hidden=false;
+  gate.scrollTop=0;
   draw(0,true);
-  LinkMotion.animate(journey,[{opacity:.25,transform:'scale(.978)'},{opacity:1,transform:'none'}],390)
+  if(previous)morph(previous,journey,next,410);
+  else move(journey,[{opacity:.2,translate:'0 11px'},{opacity:1,translate:'0 0'}],375)
  }
  function illustration(i){
   const img=el('img');img.alt='';img.src=Profile.art(i);return img
  }
  function draw(n,first=false){
+  if(!started)return;
+  const oldStep=step,face=bounds($('#guideFace')),action=bounds(next);
+  if(!first)stopMoves();
   const dir=n<step?-1:1;step=n;gate.dataset.step=n;
+  $('#guideProgress').style.setProperty('--selection',n);
   Array.from($('#guideProgress').children).forEach((b,i)=>b.setAttribute('aria-current',n===i?'step':'false'));
   const h=el('h2',headings[n]);h.tabIndex=-1;
   const visual=el('div','','lesson lesson'+n),text=el('p'),cta=el('div','','guideAction');
@@ -130,7 +247,11 @@ const Guide=(()=>{
   if(me)avatar(me,badge);else badge.replaceChildren(illustration(sample));
   if(n===0){
    const set=el('div','','sampleFaces');
-   const edit=i=>Profile.edit(()=>{dlg.close();if(started)draw(0)},i);
+   const edit=i=>Profile.edit(()=>{dlg.close();if(started)draw(1)},i,()=>{
+    if(!started)return;
+    avatar(me,$('#guideFace'));
+    const name=$('.lesson0>strong');if(name)name.textContent=Profile.name(me)
+   });
    const current=me?(me.portrait?.startsWith('art:')?Number(me.portrait[4]):-1):sample;
    const choices=[5,0,4,1,2,3].filter(i=>i!==current).slice(0,4);
    for(const [position,id] of [choices[0],choices[1],current,choices[2],choices[3]].entries()){
@@ -141,7 +262,7 @@ const Guide=(()=>{
    }
    visual.append(set,el('strong',me?Profile.name(me):'你的名字'));
    text.textContent='选一幅风景，或上传自己的照片。显示名可以随时修改，登录名保持不变。';
-   if(me)cta.append(button('编辑头像与显示名',()=>Profile.edit(()=>{dlg.close();if(started)draw(0)}),'guideEdit','guideText'));
+   if(me)cta.append(button('编辑头像与显示名',()=>edit(),'guideEdit','guideText'));
    else cta.append(el('small','点按头像预览，登录后可保存'))
   }else if(n===1){
    const example=el('div','','example'),head=el('div','','exampleHead');
@@ -152,7 +273,9 @@ const Guide=(()=>{
     if(myLine.classList.toggle('quoted')){
      myLine.lastChild.textContent='回复陆遥　六点，湖边见。';test.textContent='撤销引用'
     }else{myLine.lastChild.textContent='六点，湖边见。';test.textContent='试试引用'}
-    LinkMotion.animate(myLine,[{opacity:.25,transform:'translateY(8px)'},{opacity:1,transform:'none'}],330)
+    const content=myLine.lastChild;
+    for(const job of content.getAnimations())job.cancel();
+    move(content,[{opacity:.5,translate:'0 5px'},{opacity:1,translate:'0 0'}],225)
    },'tryReply','guideText');
    myLine.append(badge,el('span','六点，湖边见。'));example.append(head,quote,myLine);visual.append(example);
    text.textContent='加入群聊后，悬停或轻点消息就能引用。试试下面的按钮，示例不会发出去。';
@@ -164,9 +287,30 @@ const Guide=(()=>{
    if(me)cta.append(button('连接 AI',()=>Assist.setup(()=>{dlg.close();if(started)draw(2)}),'guideAssist','guideText'));
    else cta.append(button('复制示例提示词',async()=>{try{await copy('请帮我整理下面这段群聊中已确认的共识、分歧和待决定的事项。只引用我提供的内容，不代我承诺或发送消息。')}catch{toast('复制失败，请检查剪贴板权限')}} ,'guideCopy','guideText'))
   }
-  page.replaceChildren(visual,h,text,cta);h.focus({preventScroll:true});
-  for(const [i,node] of [...page.children].entries())LinkMotion.animate(node,[{opacity:0,transform:'translate('+dir*(first?0:16)+'px,8px)'},{opacity:1,transform:'none'}],370,i*35);
-  if(!first&&journey.getBoundingClientRect().top<0)journey.scrollIntoView({block:'nearest'})
+  page.replaceChildren(visual,h,text,cta);
+  page.scrollTop=0;
+  if(!first&&n===oldStep&&n===0){
+   const center=$('.pickFace:nth-child(3)');
+   center.focus({preventScroll:true});
+   move(badge,[{opacity:.55,scale:'.92'},{opacity:1,scale:'1'}],235);
+   return
+  }
+  h.focus({preventScroll:true});
+  if(!first&&LinkMotion.enabled()){
+   // Move the same avatar around the lesson rather than fading it away.
+   const dest=bounds(badge),target=bounds(next);
+   if(shown(face)&&shown(dest)){
+    const dx=face.x-dest.x+(face.width-dest.width)/2,dy=face.y-dest.y+(face.height-dest.height)/2;
+    move(badge,[{transform:'translate('+dx+'px,'+dy+'px) scale('+(face.width/dest.width)+')'},{transform:'none'}],405)
+   }
+   if(shown(action)&&shown(target)&&Math.abs(action.width-target.width)>1){
+    move(next,[{transformOrigin:'right',scale:(action.width/target.width)+' 1'},{transformOrigin:'right',scale:'1 1'}],315);
+    if(!prev.hidden)move(prev,[{opacity:0,scale:'.87'},{opacity:1,scale:'1'}],210,55)
+   }
+   const figures=visual.querySelectorAll('.pickFace:not(:nth-child(3)),.exampleHead,.sampleLine,.myLine span+span,.orbitBrand,.lesson>strong');
+   for(const item of figures)move(item,[{opacity:0,translate:(dir*10)+'px 0'},{opacity:1,translate:'0 0'}],290,75);
+   [h,text,cta].forEach((node,i)=>move(node,[{opacity:.08,translate:(dir*12)+'px 0'},{opacity:1,translate:'0 0'}],260,i*26))
+  }
  }
  function first(){
   try{if(localStorage.getItem(key()))return false}catch{}
@@ -198,7 +342,7 @@ const Guide=(()=>{
  function init(){
   gate=$('#gate');journey=$('#journey');form=$('#access');page=$('#guidePage');skip=$('#guideSkip');next=$('#guideNext');prev=$('#guidePrev');
   lights();gleam();
-  headings.forEach((name,i)=>{const b=button('',()=>draw(i),'','');b.setAttribute('aria-label',(i+1)+' / 3　'+name);$('#guideProgress').append(b)});
+  headings.forEach((name,i)=>{const b=button('',()=>{if(i!==step)draw(i)},'','');b.setAttribute('aria-label',(i+1)+' / 3　'+name);$('#guideProgress').append(b)});
   $('#tourPreview').onclick=show;skip.onclick=finish;prev.onclick=()=>draw(Math.max(0,step-1));next.onclick=()=>step===2?finish():draw(step+1);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dlg.open&&started){e.preventDefault();finish()}})
  }
@@ -211,5 +355,5 @@ const Guide=(()=>{
   if(job)job.finished.then(done,done);else done();
   LinkMotion.animate($('aside'),[{transform:'translateX(-14px)',opacity:0},{transform:'none',opacity:1}],480)
  }
- return {init,reset,first,show,arrive}
+ return {init,reset,first,show,arrive,measureAuth,changeAuth}
 })();

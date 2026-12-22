@@ -215,7 +215,7 @@ window.Profile=(()=>{
    return copy
   }finally{URL.revokeObjectURL(object)}
  }
- function edit(onSaved,preset){
+ function edit(onSaved,preset,onLateSaved){
   if(!me)return;
   const user=me;
   let ref=user.portrait||'',tone=user.avatar??((user.id-1)%9),crop=null,busy=false;
@@ -257,7 +257,9 @@ window.Profile=(()=>{
   function setBusy(state){busy=state;form.inert=state;form.setAttribute('aria-busy',String(state));save.disabled=state}
   function switchTo(tab){
    if(tab==='photo'&&!storedPhoto&&!crop){upload.click();return}
-   mode=tab;fail('');render()
+   if(tab===mode&&tab!=='photo')return;
+   mode=tab;fail('');render();
+   LinkMotion.animate(shelf,[{opacity:.26,translate:'0 4px'},{opacity:1,translate:'0 0'}],210)
   }
   function refresh(){
    const value=input.value.normalize('NFC').trim(),length=[...value].length;
@@ -323,10 +325,18 @@ window.Profile=(()=>{
     const data=await api('profile',{displayName:input.value.normalize('NFC').trim(),avatar:tone,portrait});
     if(me?.id!==user.id)return;
     update(data);
-    if(!form.isConnected||!dlg.open)return;
+    if(!form.isConnected||!dlg.open){
+     // Closing an in-flight editor cannot recall an acknowledged save. Do
+     // not advance the guide or close a different dialog opened since then.
+     onLateSaved?.(data.user);toast('个人资料已更新');return
+    }
     if(typeof onSaved==='function')onSaved(data.user);
     else{dlg.close();toast('个人资料已更新')}
-   }catch(e){if(form.isConnected)fail(e.message)}
+   }catch(e){
+    if(me?.id!==user.id)return;
+    if(form.isConnected&&dlg.open)fail(e.message);
+    else toast(e.message)
+   }
    finally{setBusy(false)}
   };
   render();modal('个人资料',form);

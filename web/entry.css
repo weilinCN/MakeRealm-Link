@@ -20,11 +20,11 @@
 [data-theme=dark] #gate #scenery:after{background-color:#09132726}
 #vista{
  position:absolute;top:50%;left:30%;width:max(100vw,177.69dvh);aspect-ratio:1672/941;
- transform:translate(-30%,-50%);transform-origin:30% 40%;transition:transform 1.6s cubic-bezier(.3,0,.15,1)
+ transform:translate(-30%,-50%);transform-origin:30% 40%;transition:transform .92s cubic-bezier(.25,.08,.22,1)
 }
-#gate[data-step="0"] #vista{transform:translate(-30%,-50%) scale(1.045)}
-#gate[data-step="1"] #vista{transform:translate(-30%,-50%) scale(1.085)}
-#gate[data-step="2"] #vista{transform:translate(-30%,-50%) scale(1.125)}
+#gate[data-step="0"] #vista{transform:translate(-30%,-50%) scale(1.022)}
+#gate[data-step="1"] #vista{transform:translate(-30%,-50%) scale(1.044)}
+#gate[data-step="2"] #vista{transform:translate(-30%,-50%) scale(1.066)}
 #gate #vista img,#gate #scenery #glints{position:absolute;inset:0;width:100%;height:100%;animation:none}
 #glints{mix-blend-mode:screen}
 #gate .mast{left:4.6vw;right:4.6vw;top:max(3.5svh,env(safe-area-inset-top),21px);color:white}
@@ -41,8 +41,7 @@
 #gate #signature{display:flex;position:fixed;inset:auto auto 6.5% 4.6vw;width:auto;align-items:baseline;gap:2.2vw;letter-spacing:-.064em;font-weight:580;font-size:clamp(33px,4.25vw,90px);color:white}
 #signature b,aside header strong b{font-family:inherit;font-style:normal;font-weight:350;letter-spacing:-.05em;color:inherit}
 #gate #tourPreview{border-radius:50px;font-weight:500;padding:10px 15px 10px 18px;gap:11px;letter-spacing:.045em;font-size:13px;align-self:center}
-#tourPreview svg{transition:transform .25s var(--ease)}
-#tourPreview:hover svg{transform:translateX(3px)}
+#tourPreview svg{display:none}
 #gate[data-step] #tourPreview{visibility:hidden}
 #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{
  flex:none;width:clamp(412px,31.6vw,460px);padding:clamp(28px,2.7vw,42px) clamp(30px,2.8vw,43px) 23px;
@@ -71,17 +70,15 @@
 #journey header,.guideFoot,#guideProgress,.sampleFaces,.exampleHead,.myLine,.orbitPair{display:flex;align-items:center}
 #journey header{justify-content:space-between}
 #guideSkip{font-size:14px;color:var(--dim);margin-right:-9px}
-#guideProgress button{padding:0 3px;height:38px}
-#guideProgress button:before{content:'';width:20px;background:var(--dim);opacity:.3;height:4px;border-radius:5px;transition:width .38s var(--ease)}
-#guideProgress button[aria-current=step]:before{background:var(--fg);opacity:1;width:36px}
+#guideProgress button{padding:0 3px;width:36px;height:40px}
+#guideProgress button:before{content:'';width:24px;background:var(--dim);opacity:.28;height:4px;border-radius:5px}
 #guidePage h2{font-size:25px;letter-spacing:-.025em;outline:0}
-#guidePage p{font-size:14px;line-height:1.75;margin-top:10px;min-height:5.25em}
+#guidePage p{font-size:15px;line-height:1.65;margin-top:10px;min-height:4.95em}
 .guideFoot{gap:10px;margin-top:22px}
 #guideNext{flex:1;margin:0;color:var(--submit)}
 #guidePrev{height:48px;width:48px;background:var(--chip);color:var(--fg)}
 .guideAction{min-height:44px;display:flex;align-items:center}
-.guideText{padding:11px 12px;margin-left:-12px;gap:7px}
-.guideText:after{content:'↗';font-family:system-ui}
+.guideText{padding:11px 6px;margin-left:-5px;font-size:14px;outline-offset:-2px}
 .lesson{height:193px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
 .sampleFaces{justify-content:center;position:relative}
 .sampleFaces>img,.sampleFaces .avatar{width:52px;height:52px;flex:none;border-radius:50%;border:2px solid #fff;box-shadow:0 7px 18px -7px #14243f56}
@@ -99,8 +96,7 @@
 .myLine span+span{background:var(--field);padding:9px 13px;border-radius:14px;letter-spacing:-.02em}
 .myLine.quoted span+span{box-shadow:inset 3px 0 #b47449}
 .orbitPair>*{width:88px;height:88px;display:grid;place-items:center;border-radius:50%;box-shadow:0 8px 20px -12px #071a36aa;border:2px solid #fff;font-size:30px}
-.orbitBrand{background:#172336ed;backdrop-filter:blur(6px);margin-left:-13px;color:white;animation:orbitMeet 1.2s var(--ease)}
-@keyframes orbitMeet{from{transform:translateX(38px) rotate(35deg)}}
+.orbitBrand{background:#172336ed;backdrop-filter:blur(6px);margin-left:-13px;color:white}
 @media(min-width:801px) and (max-width:1100px){
  #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{width:380px;margin-right:4vw;padding-inline:26px}
  #vista{left:25%;width:max(108vw,min(177.69dvh,152vw))}
@@ -177,7 +173,6 @@
 #gate #signature{font-size:clamp(36px,4.4vw,86px);font-weight:610;letter-spacing:-.062em}
 #gate #signature b{font-weight:330}
 #gate #guidePage h2{font-weight:600}
-#gate #journey{min-height:485px}
 @media(min-width:801px) and (max-width:1100px){
  #gate #scenery:after{background:linear-gradient(90deg,transparent 34%,var(--haze) 58%,var(--end)),linear-gradient(transparent 70%,#0814298a)}
  #gate #signature{font-size:4.5vw}
@@ -193,22 +188,8 @@
  #gate #access,#gate #journey,#gate:has(#register[aria-pressed=true]) #access{padding:9px 14px 0}
  #gate .entry,#gate .identityLink{backdrop-filter:none}
  #gate #journey{min-height:0}
- #guidePage p{min-height:3.5em}
- .lesson{height:180px}
 }
-@media(max-width:800px) and (max-height:695px){
- #gate{--landing:max(130px,calc(100svh - 452px));padding-bottom:7px}
- #gate #access h1{font-size:24px}
- #gate #intro{margin:0 0 8px}
- #gate label[for]{margin:7px 0 3px}
- #gate .entry{height:42px}
- #gate .authOptions{margin-top:0}
- #gate .switch,#gate #enter{margin-top:2px}
- #gate #enter,#gate .identityLink{height:44px}
- .lesson{height:136px}
- #guidePage p{min-height:0}
- .guideFoot{margin-top:8px}
-}
+
 @media(max-width:800px) and (max-height:620px){
  #gate #intro:not(.invited){position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
  #gate .mast{top:9px}
@@ -304,4 +285,204 @@
 @media(max-width:800px) and (max-height:695px){
  [data-light=prism] #gate{--landing:max(132px,calc(100svh - 448px))}
  [data-light=prism] #vista{left:30%;width:100%;height:140%;top:58%}
+}
+
+/* Keep the controls in one optical plane when switching between sheets. */
+#gate #access:not(.shake),#gate #repeat:not([hidden]){animation:none}
+#gate .switch [aria-pressed=false]:focus-visible{outline-offset:1px}
+#gate #guidePage .guideText:focus-visible{outline-offset:-3px}
+#gate #journey{
+ display:flex;flex-direction:column;min-height:0;
+ max-height:calc(100dvh - var(--journey-space,150px));min-width:0
+}
+#journey header,.guideFoot{flex-shrink:0}
+#guidePage{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-inline:6px;margin-inline:-6px}
+#guidePage :is(button,#guideFace){touch-action:manipulation}
+#guideFace{position:relative;z-index:3}
+#guidePage .lesson>strong{text-overflow:ellipsis;max-width:100%}
+#guidePage .myLine span+span{min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+#guideProgress{position:relative;isolation:isolate}
+#guideProgress:after{
+ content:"";background:var(--fg);position:absolute;left:6px;top:calc(50% - 2px);height:4px;width:24px;
+ border-radius:3px;transform:translateX(calc(var(--selection,0)*36px));transition:transform .32s var(--ease);pointer-events:none
+}
+#guideProgress button:hover{background:transparent}
+#guideProgress button:hover:before{opacity:.6}
+#guideSkip:hover{color:var(--fg)}
+#guideSkip,#guideNext,#guidePrev{touch-action:manipulation}
+#guideNext{min-width:0}
+#guidePage .guideAction small{font-size:14px}
+#guidePage .lesson{flex-shrink:0}
+#guidePage .sampleFaces .pickFace{flex-shrink:1}
+#guidePage .sampleFaces{max-width:100%}
+#gate :is(#intro,#tourPreview,label[for],.authOptions label,#forgot,.switch,.identityLink){font-size:14px}
+#gate #hint{font-size:13px}
+#gate .entry input{font-size:16px}
+#gate .accessHead #tourPreview{font-size:14px}
+#gate .entry{gap:8px}
+#gate .entry input{min-width:0}
+#gate .myLine.quoted span+span{box-shadow:inset 3px 0 var(--accent)}
+#gate #journey .exampleHead small{color:var(--dim)}
+#gate #journey .myLine{margin-top:12px}
+#gate #access:has(#register[aria-pressed=true]) .switch{margin-bottom:0}
+#access #registrationCode{font-size:16px;padding-block:8px}
+#access .otherWays{column-gap:6px}
+#access .otherWays .identityLink{padding-inline:5px;min-width:0}
+#gate .accessHead h1,#gate .accessHead button{white-space:nowrap}
+#gate .accessHead h1{min-width:0}
+#gate .accessHead #tourPreview{max-width:50%}
+#gate .accessHead #tourPreview span{overflow:hidden;text-overflow:ellipsis}
+#gate .authOptions{gap:6px}
+#gate .accessHead #tourPreview{margin-right:-3px}
+#guidePage .guideAction{height:46px}
+#gate #forgot,#gate .authOptions label{white-space:nowrap}
+#gate .authOptions label{gap:6px}
+#gate #loginError{margin-top:6px}
+@media(min-width:801px) and (max-height:720px){
+ #gate{--journey-space:90px}
+ #gate .lesson{height:clamp(124px,calc(100dvh - 455px),183px)}
+ #gate .guideFoot{margin-top:10px}
+ #gate #journey{padding-block:14px 19px}
+}
+@media(max-width:800px){
+ :root[data-light] #gate{
+  --landing:clamp(118px,calc(100svh - 607px),36svh);--journey-space:calc(var(--landing) + max(16px,env(safe-area-inset-bottom)));
+  padding-top:var(--landing)
+ }
+ #guidePage h2{font-size:23px}
+ #guidePage .lesson{height:172px}
+ #gate :is(#access,#journey){max-width:100%}
+ #gate .entry{padding-inline:12px}
+ #gate .wordmark{flex-shrink:0}
+ #gate .galleryControls{min-width:0}
+ #gate .galleryControls .themes{gap:1px}
+ #gate .galleryControls .themes button{padding:4px}
+}
+@media(max-width:800px) and (max-height:740px){
+ :root[data-light] #gate{
+  --landing:max(105px,calc(100svh - 548px));padding-bottom:max(6px,env(safe-area-inset-bottom));
+  --journey-space:calc(var(--landing) + max(8px,env(safe-area-inset-bottom)))
+ }
+ :root[data-light=prism] #gate #signature{top:calc(var(--landing) - 43px);font-size:26px}
+ #gate #access h1{font-size:24px}
+ #gate #intro{margin:1px 0 8px}
+ #gate #access label[for]{margin:7px 0 3px}
+ #gate .entry{height:42px}
+ #gate .authOptions{margin-top:0}
+ #gate .switch,#gate #enter{margin-top:2px}
+ #gate #enter,#gate .identityLink{height:44px}
+ #gate #journey .lesson{height:143px}
+ #gate .guideFoot{margin-top:8px}
+ #gate #access #hint{line-height:1.5}
+}
+@media(max-width:800px) and (max-height:640px){
+ :root[data-light] #gate{--landing:max(62px,calc(100svh - 537px))}
+ :root[data-light] #gate #signature{display:none}
+ #gate #intro:not(.invited){display:none}
+ #gate .mast{top:max(10px,env(safe-area-inset-top))}
+ #gate #access #quality{margin-top:6px}
+ #gate .entry{height:40px}
+ #gate #access .switch button{padding-block:8px}
+}
+@media(max-width:360px){
+ #gate #guidePage h2{font-size:21px}
+ #gate #guidePage .lesson{height:136px}
+ #gate #guidePage p{font-size:14px}
+ #gate .entry{padding-inline:9px;gap:5px}
+ #gate .entry input{letter-spacing:-.03em}
+ #gate #access .identityLink{font-size:13px;gap:3px}
+ #gate .otherWays{gap:4px}
+ #gate .otherWays svg{width:17px;height:17px}
+ #gate .sampleFaces .pickFace:nth-child(3),#gate .sampleFaces .avatar{width:78px;height:78px}
+ #gate .wordmark span{font-size:12px}
+}
+@media(min-width:480px) and (max-height:560px){
+ :root[data-light] #gate{
+  --journey-space:calc(max(58px,env(safe-area-inset-top) + 47px) + max(10px,env(safe-area-inset-bottom)));
+  --landing:62px;padding:max(58px,env(safe-area-inset-top) + 47px) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))
+ }
+ :root[data-light] #gate .mast{left:4vw;right:4vw;top:max(9px,env(safe-area-inset-top))}
+ :root[data-light] #gate #signature{display:none}
+ :root[data-light] #gate :is(#journey,#access),:root[data-light] #gate:has(#register[aria-pressed=true]) #access{
+  width:min(100%,676px);margin:auto;padding:10px 21px 12px;border-radius:25px
+ }
+ :root[data-light=lake] #gate :is(#journey,#access){background:var(--glass)!important;backdrop-filter:blur(26px)}
+ #gate #journey #guidePage{
+  display:grid;grid-template-columns:45% minmax(0,1fr);grid-template-rows:auto auto auto;
+  align-content:center;column-gap:24px;padding:4px 6px
+ }
+ #gate #journey .lesson{grid-row:1/-1;height:auto;min-height:136px}
+ #gate #guidePage p{font-size:14px;min-height:4.95em;margin-top:5px}
+ #gate #guidePage h2{font-size:21px}
+ #gate #guidePage .guideAction{min-height:40px;height:43px}
+ #gate .guideFoot{margin-top:6px}
+ #gate #guideNext,#gate #guidePrev{height:43px}
+ #gate #guidePage .sampleFaces .pickFace{width:42px;height:42px}
+ #gate #guidePage .sampleFaces .pickFace:nth-child(even){width:55px;height:55px}
+ #gate #guidePage .sampleFaces .pickFace:nth-child(3),#gate #guidePage .sampleFaces .avatar{width:74px;height:74px}
+ #gate #access{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-content:center;align-items:center}
+ #gate #access>*{grid-column:1}
+ #gate #access :is(#hint,.authOptions,#enter,.otherWays,.switch,#socialHint,#loginError,#server){grid-column:2}
+ #gate #access .accessHead{grid-row:1}
+ #gate #access h1{font-size:22px}
+ #gate #access #intro{display:none}
+ #gate #access #intro.invited{display:block;font-size:13px;margin:0}
+ #gate #access .entry{height:40px}
+ #gate #access label[for]{margin:4px 0 2px}
+ #gate #access .authOptions{grid-row:1;margin:0}
+ #gate #access .authOptions label{margin:0}
+ #gate #access #hint{grid-row:1/3;margin:0;line-height:1.45}
+ #gate #access #socialHint{margin:0}
+ #gate #access #loginError{margin:0;grid-row:2}
+ #gate #access #enter{grid-row:3;margin:0;height:42px}
+ #gate #access .otherWays{grid-row:4/6;margin:0}
+ #gate #access .switch{grid-row:6;margin:0}
+ #gate #access:has(#register[aria-pressed=true]) .authOptions{grid-row:3}
+ #gate #access:has(#register[aria-pressed=true]) #loginError{grid-row:4}
+ #gate #access:has(#register[aria-pressed=true]) #enter{grid-row:5}
+ #gate #access .identityLink{font-size:13px;padding:6px;gap:4px}
+ #gate #access .otherWays svg{width:17px;height:17px}
+ #gate #access #quality{margin-top:4px}
+ #gate #access #repeat{margin-top:0}
+ #gate #access #server{margin:0 auto}
+}
+@media(min-width:480px) and (max-width:599px) and (max-height:560px){
+ :root[data-light] #gate :is(#journey,#access),:root[data-light] #gate:has(#register[aria-pressed=true]) #access{padding-inline:12px}
+ #gate #access,#gate #journey #guidePage{column-gap:12px}
+ #gate #journey #guidePage{grid-template-columns:44% minmax(0,1fr)}
+ #gate #guidePage p{font-size:14px}
+ #gate #access h1,#gate #guidePage h2{font-size:19px}
+ #gate .entry input{letter-spacing:-.025em}
+ #gate #access .authOptions label,#gate #access #forgot{font-size:13px}
+ #gate #guidePage .sampleFaces .pickFace{width:34px;height:34px}
+ #gate #guidePage .sampleFaces .pickFace:nth-child(even){width:42px;height:42px}
+ #gate #guidePage .sampleFaces .pickFace:nth-child(3),#gate #guidePage .sampleFaces .avatar{width:60px;height:60px}
+ #gate .sampleLine{padding-left:12px}
+ #gate .exampleHead small{font-size:12px;margin:0}
+ #gate .exampleHead{gap:5px}
+ #gate .myLine{gap:6px}
+ #gate .myLine span+span{padding:7px}
+ #gate #access .identityLink{font-size:12px;gap:3px;padding:3px}
+ #gate #access .otherWays svg{height:15px;width:15px}
+ #gate #access .otherWays{gap:3px}
+}
+@media(max-height:425px){
+ #gate #journey #guidePage{align-content:safe center}
+ #gate #journey .lesson{min-height:130px}
+ #gate #guidePage h2{line-height:1.36}
+}
+@media(max-height:365px){
+ #gate #guidePage p{min-height:0}
+ #gate #access label[for]{margin:2px 0 0}
+ #gate #access #hint{font-size:12px}
+ #gate #access .accessHead #tourPreview{padding-block:5px}
+ #gate #access .authOptions label,#gate #access #forgot{min-height:32px}
+ #gate #access .entry,#gate #access:has(#register[aria-pressed=true]) .entry{height:37px}
+ #gate #access #repeat{margin-top:-2px}
+}
+.still #gate[data-step] #vista{transform:translate(-30%,-50%);transition:none}
+.still #gate .pickFace:hover{transform:none}
+@media(prefers-reduced-motion:reduce){
+ #gate[data-step] #vista{transform:translate(-30%,-50%);transition:none}
+ #gate .pickFace:hover{transform:none}
 }

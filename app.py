@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import threading
+from time import monotonic
 from urllib.parse import urlsplit
 
 import webview
@@ -63,9 +64,15 @@ def _rounded_region(width, height, radius):
 class _FloatingWindow:
     """All WinForms and WebView2 operations here run on the existing UI thread."""
     def __init__(self, form, owner):
+        from System.Windows.Forms import Timer
         self.form, self.owner = form, owner
         self.saved = self.current = None
         self.changing = self.queued = False
+        self._flight, self._radius = None, 0
+        self._timer = Timer()
+        self._timer.Interval = 15
+        self._timer.Tick += self._step
+        form.FormClosed += self._dispose
         # A reload (including leaving the trusted site) must never strand a
         # normal sign-in page inside the borderless collapsed window.
         form.webview.NavigationStarting += self._navigation
@@ -76,6 +83,51 @@ class _FloatingWindow:
     def _navigation(self, sender, args):
         if self.saved and not self.changing:
             self.restore()
+
+    def _dispose(self, sender, args):
+        self._cancel()
+        self._timer.Dispose()
+
+    def _cancel(self):
+        self._timer.Stop()
+        self._flight = None
+
+    def _shape(self, rect, radius):
+        from System.Drawing import Rectangle
+        self.form.Bounds = Rectangle(*rect)
+        self._radius = max(1, radius)
+        # Window.Region replaces and disposes the old managed region.
+        self.form.Region = _rounded_region(self.form.Width, self.form.Height, self._radius)
+
+    def _glide(self, bounds, radius, duration, restoring=False):
+        # The WinForms timer never blocks WebView2. A new action starts at the
+        # actual edges, even if the user interrupted the previous transition.
+        r = self.form.Bounds
+        start = (r.Left, r.Top, r.Right, r.Bottom, self._radius)
+        x, y, w, h = bounds
+        end = (x, y, x + w, y + h, radius)
+        self._flight = (monotonic(), duration, start, end, restoring)
+        self._timer.Start()
+
+    def _step(self, sender, args):
+        if not self._flight or self.changing:
+            return
+        began, duration, start, end, restoring = self._flight
+        t = min(1.0, (monotonic() - began) / duration)
+        if t >= 1:
+            self._cancel()
+            if restoring:
+                self.restore()
+                return
+        k = 1 - (1 - t) ** 3
+        left, top, right, bottom, radius = (round(a + (b - a) * k) for a, b in zip(start, end))
+        self.changing = True
+        try:
+            self._shape((left, top, right - left, bottom - top), radius)
+        except Exception:
+            self.restore()
+        finally:
+            self.changing = False
 
     def _moved(self, sender, args):
         # Re-anchor after Windows has finished moving the window across monitors.
@@ -95,6 +147,7 @@ class _FloatingWindow:
                 self.restore()
 
     def restore(self):
+        self._cancel()
         if not self.saved:
             return
         from System.Windows.Forms import FormWindowState, Screen
@@ -116,18 +169,28 @@ class _FloatingWindow:
             f.TopMost = self.owner._pinned = pinned
             f.WindowState = state
             self.current = self.saved = None
+            self._radius = 0
         finally:
             f.ResumeLayout(True)
             self.changing = False
 
-    def apply(self, state, corner, pin, size):
-        from System.Drawing import Rectangle, Size
+    def apply(self, state, corner, pin, size, glide=False):
+        from System.Drawing import Size
         from System.Windows.Forms import FormBorderStyle, FormWindowState, Screen
-        if state == 'full':
-            self.restore()
-            return
+        self._cancel()
         f = self.form
         screen = Screen.FromHandle(f.Handle).WorkingArea
+        if state == 'full':
+            if glide and self.saved:
+                bounds, mode = self.saved[:2]
+                if mode == FormWindowState.Maximized:
+                    bounds = screen
+                if screen.IntersectsWith(bounds):
+                    self._glide((bounds.X, bounds.Y, bounds.Width, bounds.Height),
+                                round(8 * (f._scale or 1)), .30, restoring=True)
+                    return
+            self.restore()
+            return
         # Use the same per-window scale as pywebview. Windows virtualizes
         # coordinates for system-aware hosts, so never scale the area twice.
         scale = f._scale or 1
@@ -147,10 +210,13 @@ class _FloatingWindow:
             f.FormBorderStyle = getattr(FormBorderStyle, 'None')
             settings.IsZoomControlEnabled = False
             f.webview.ZoomFactor = 1.0
-            f.Bounds = Rectangle(*bounds)
             # A real window region also makes the transparent corners click-through.
-            radius = (f.Height + 1) // 2 if state == 'mini' else round(24 * scale)
-            f.Region = _rounded_region(f.Width, f.Height, radius)
+            radius = (bounds[3] + 1) // 2 if state == 'mini' else round(24 * scale)
+            if glide:
+                notice = self.current and self.current[0] != 'open' and state != 'open'
+                self._glide(bounds, radius, .20 if notice else .30 if state == 'open' else .26)
+            else:
+                self._shape(bounds, radius)
             f.TopMost = self.owner._pinned = pin
             self.current = (state, corner, pin, size)
         finally:
@@ -218,6 +284,12 @@ class Desktop:
         self._floating = None
 
     def float_mode(self, state, corner, pin, size):
+        return self._float_mode(state, corner, pin, size, False)
+
+    def float_glide(self, state, corner, pin, size):
+        return self._float_mode(state, corner, pin, size, True)
+
+    def _float_mode(self, state, corner, pin, size, glide):
         """Only allow preset window geometry, never arbitrary coordinates or handles."""
         if (not isinstance(state, str) or (state != 'full' and state not in FLOAT_SIZES)
                 or corner not in ('br', 'bl', 'tr', 'tl') or type(pin) is not bool
@@ -239,7 +311,7 @@ class Desktop:
                         return
                     if self._floating is None:
                         self._floating = _FloatingWindow(form, self)
-                    self._floating.apply(state, corner, pin, size)
+                    self._floating.apply(state, corner, pin, size, glide)
                     result.update(ok=True, state=state)
                 except Exception:
                     if self._floating is not None:

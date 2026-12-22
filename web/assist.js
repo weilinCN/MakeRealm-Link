@@ -13,7 +13,7 @@ window.Assist=(()=>{
   const a=el('a','打开 ChatGPT','assistLink');
   a.href='https://chatgpt.com/';a.rel='noopener noreferrer';a.target='_blank';
   a.setAttribute('aria-label','在新标签页打开 ChatGPT');
-  const arrow=el('span','↗');arrow.setAttribute('aria-hidden','true');a.append(arrow);return a
+  return a
  }
  function describe(label,text){
   const section=el('div','','assistNote');
@@ -115,10 +115,19 @@ window.Assist=(()=>{
   const prompts=tasks.map(([,task])=>task);
   let choice=0;
   function setTask(i){
+   const changed=i!==choice;
    prompts[choice]=text.value;choice=i;text.value=prompts[i];
-   [...tabs.children].forEach((n,j)=>n.setAttribute('aria-pressed',String(j===i)))
+   [...tabs.children].forEach((n,j)=>n.setAttribute('aria-pressed',String(j===i)));
+   if(changed)LinkMotion.animate(text,[{opacity:.65},{opacity:1}],155)
   }
   tasks.forEach(([name],i)=>tabs.append(button(name,()=>setTask(i),'','')));
+  tabs.onkeydown=e=>{
+   if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return;
+   const n=tabs.childElementCount,i=[...tabs.children].indexOf(e.target);
+   const next={ArrowRight:(i+1)%n,ArrowLeft:(i+n-1)%n,Home:0,End:n-1}[e.key];
+   if(i<0||next===undefined)return;
+   e.preventDefault();tabs.children[next].focus();tabs.children[next].click()
+  };
   text.value=prompts[0];setTask(0);
   function select(label,options){
    const s=el('select');s.setAttribute('aria-label',label);
@@ -143,7 +152,8 @@ window.Assist=(()=>{
     include.checked=items.length>0;
     title.textContent=include.checked?'附上这 '+items.length+' 条文字':'附上最近的聊天文字';
     note.hidden=!include.checked&&!active?.keyId;
-    preview.value=items.join('\n\n');preview.hidden=!include.checked
+    preview.value=items.join('\n\n');preview.hidden=!include.checked;
+    if(include.checked)LinkMotion.animate(preview,[{opacity:.3,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],195)
    };
    box.append(row,note,preview)
   }
