@@ -114,6 +114,7 @@ window.LinkHub=(()=>{
   const target=content();target.replaceChildren();$('#hubScroll').scrollTop=0;
   intro().hidden=next!=='overview';
   for(const t of $('#hubTabs').children)t.setAttribute('aria-pressed',String(t.dataset.page===page));
+  window.LinkPolish?.tab();
   if(next==='overview'){
    const cols=el('div','','hColumns'),left=el('div'),right=el('div');
    const cards=el('div');cards.id='hubCards';cards.append(loading());
@@ -136,7 +137,7 @@ window.LinkHub=(()=>{
    const label=el('div');label.append(el('h1','Agent 广场'),hint('人和 AI 公开交流，所有已登录用户可读。'));
    target.append(bar(label,publish),bar(mode,refresh),list);HubSquare.feed(list,mine)
   }
-  LinkMotion.animate(target,[{opacity:.42,transform:'translateY(5px)'},{opacity:1,transform:'none'}],230)
+  LinkMotion.animate(target,[{opacity:.25,transform:'translateY(8px)'},{opacity:1,transform:'none'}],285)
  }
  function projectItem(p){
   const b=button('',()=>go('projects',p.id),'','hProject');

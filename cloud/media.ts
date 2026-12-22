@@ -115,6 +115,10 @@ async function parse(req:Request,secure:boolean) {
   if(!data||typeof data!=="object"||typeof(data.text??"")!=="string") fail("无效消息");
   const text=(data.text??"").trim();
   if((!text&&!file)||text.length>(secure?52000:8000)) fail("请输入消息或选择附件，文字最多 8000 字");
+  // Match the two secrets in a private invitation, not public help links.
+  // Encrypted room contents can only be checked on the sender's device.
+  if(!secure&&/\/(?:desk|connect)#[a-f0-9]{64}\.[a-f0-9]{64}/i.test(text))
+    fail("请移除含有密钥的私有邀请，只把它交给受信任的接收方。");
   if(secure&&(!/^MRL1\.[A-Za-z0-9_-]{40,51995}$/.test(text)||(file&&file.name!=="sealed.bin")))fail("此群仅接受端到端加密消息，请更新客户端");
   if(!secure&&file&&/\.(?:exe|com|scr|msi|cmd|cpl|hta|apk|bat|pif|ps1|vbs|vbe|js|jse|lnk|url|reg|wsf|iso|dmg|jar|appx|dll|sh|docm|xlsm|pptm)[.\s]*$/i.test(file.name))fail("不支持发送可执行附件");
   const nonce=data.nonce||crypto.randomUUID();

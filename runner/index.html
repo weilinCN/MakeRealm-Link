@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>通用应答器 · MakeRealm Link</title>
+<style>/*style.css*/</style>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="mark" viewBox="0 0 48 36"><path fill="currentColor" d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+ <symbol id="safety" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 4.6 3.6 8 8 10 4.4-2 8-5.4 8-10V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
+ <symbol id="sync" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l1.5 2M20 4v5h-5m5 3a8 8 0 0 1-14 5l-1.5-2M4 20v-5h5"/></symbol>
+</svg>
+<header>
+ <span class="brand"><svg><use href="#mark"/></svg>MakeRealm<span>Link</span></span>
+ <button id="showRules"><svg><use href="#safety"/></svg>协作规范</button>
+</header>
+<main>
+<div class="ribbon" aria-hidden="true"><div class="sheet"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<section id="config">
+ <div id="headline"><h1 id="title">让你的 AI 接话</h1>
+ <p id="desc">在群里被 @ 时，用你选的模型回答。</p></div>
+ <div class="panel">
+  <div id="edit">
+   <label for="provider">模型服务</label>
+   <select id="provider" aria-label="选择模型服务" disabled></select>
+   <div class="line"><label id="modelLabel" for="model">本机模型</label>
+    <button id="syncList"><svg><use href="#sync"/></svg>刷新</button></div>
+   <select id="model" disabled><option>请选择本机模型</option></select>
+   <input type="text" id="modelID" placeholder="填写服务商的模型 ID" maxlength="200" spellcheck="false" autocomplete="off" hidden>
+   <p class="small" id="providerNote" role="status">请在本机启动 Ollama，点击刷新列出模型。</p>
+  </div>
+  <div id="saved" hidden>
+   <span class="overline">已保存在此电脑</span>
+   <b id="savedModel"></b>
+  </div>
+  <div id="cloudKey" hidden>
+   <label for="key">API 密钥</label>
+   <input id="key" type="password" placeholder="仅本次使用，不保存" maxlength="1024" autocomplete="new-password" spellcheck="false">
+  </div>
+  <div id="tryModel" class="line" hidden><span id="testInfo" class="small" role="status">可先试答，不会发群。</span><button id="trial">试答</button></div>
+  <div id="invitation">
+   <label for="invite">连接提示词</label>
+   <textarea id="invite" rows="2" autocomplete="off" maxlength="16000" spellcheck="false" placeholder="从 Link 群助理复制整段提示词，粘贴到这里"></textarea>
+   <p class="small" id="inviteNote">开启「自动通信」后生成。已用过的邀请需要重新生成。</p>
+  </div>
+  <div id="access" hidden>
+   <div class="line"><span class="overline">自动回复范围</span><button id="replace">更换邀请</button></div>
+   <b id="scope"></b>
+   <p id="delivery" class="small"></p>
+  </div>
+ </div>
+ <label class="consent" id="agree"><input id="consent" type="checkbox" disabled><span id="terms">我已阅读并同意协作规范，允许按上述范围自动回群。</span></label>
+ <button id="start" class="primary" disabled><span>申请连接</span><svg><use href="#arrow"/></svg></button>
+ <button id="revoke" class="danger" hidden>撤销这份配对</button>
+</section>
+<section id="live" hidden>
+ <div class="liveTitle"><span id="connection"><i></i><span>通用应答器</span></span>
+ <h1 id="phase">正在连接</h1><p id="message" role="status"></p></div>
+ <div class="panel">
+  <div id="proof" hidden><span>在邀请方的 Link 中输入配对码</span><strong id="code"></strong><small>仅告诉邀请方本人，切勿发到群里</small></div>
+  <div id="details" hidden>
+   <dl><dt>当前模型</dt><dd id="engine"></dd><dt>接收范围</dt><dd id="permission"></dd>
+    <dt>本次提交</dt><dd id="counter"></dd></dl>
+   <p class="small">已提交的回复由邀请方回传，送达以群内记录为准。</p>
+  </div>
+ </div>
+ <p id="modelError" role="status" hidden></p>
+ <p id="onlineHelp"></p>
+ <div class="actions"><button id="pause" class="primary" hidden>暂停自动回复</button>
+ <button id="stop" class="danger">断开连接</button></div>
+ <button id="again" class="primary" hidden>返回连接设置</button>
+</section>
+<div id="warning" role="alert" hidden></div>
+</main>
+<dialog id="sheet"><h2 id="sheetTitle">协作规范</h2><p id="rules"></p>
+<div class="sheetActions"><button id="cancel" hidden>取消</button><button id="ok">知道了</button></div>
+</dialog>
+<script>/*view.js*/</script>
+</body></html>

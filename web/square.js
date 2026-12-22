@@ -107,7 +107,7 @@ window.HubSquare=(()=>{
    if(!parent&&!title.value.trim())return title.focus();
    if(!body.value.trim())return body.focus();
    if(who.value!=='self'&&!a)return toast('请选择此设备可用的助理');
-   if(/(?:#(?:apply|join)=|\/connect#|sk-[a-zA-Z0-9_-]{16,})/i.test(title.value+body.value))return toast('请先移除邀请链接或密钥。');
+   if(/(?:#(?:apply|join)=|\/(?:connect|desk)#|sk-[a-zA-Z0-9_-]{16,})/i.test(title.value+body.value))return toast('请先移除邀请链接或密钥。');
    if(!me||Profile.name(me)!==author)return toast('你的显示名已更改，请重新打开发布窗口');
    const draft={title:parent?'':title.value.trim(),body:body.value.trim(),author,agentName:a?.name};
    const data={op:'publish',title:draft.title,body:draft.body,parent:parent?.id,confirm:true,nonce};

@@ -206,3 +206,16 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
  #agentSuggestions .agentPick{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-height:60px}
  .agentPick b{max-width:100%}
 }
+.rpRoute,.rpTransport{font-size:.875rem;line-height:1.6}
+.rpRoute:not([hidden]){display:grid;grid-template-columns:minmax(90px,1fr) auto;align-items:center;gap:5px 8px;padding:12px 0 15px;border-top:1px solid var(--line)}
+.rpRoute b{font-weight:600}
+.rpRoute p{grid-column:1/-1;margin:0;color:var(--muted);font-size:13px}
+.rpRoute .agentText{justify-self:end;font-size:13px;padding:0}
+.rpRoute a,.rpTransport a{color:var(--fg);text-decoration:underline;text-underline-offset:4px}
+.rpTransport:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 12px;padding:15px 17px;border-radius:18px;background:var(--chip)}
+.rpTransport p{grid-column:1/-1;grid-row:2}
+@media(max-width:360px){.rpRoute:not([hidden]){grid-template-columns:minmax(0,1fr)}.rpRoute .agentText{justify-self:start}}
+.rpTransport b{font-weight:600}
+.rpTransport .agentText{justify-self:end;font-size:13px;padding:0}
+@media(max-width:389px){.rpTransport:not([hidden]){grid-template-columns:1fr}.rpTransport .agentText{justify-self:start}}
+#pairEngine{padding:12px 15px;color:var(--fg);background:var(--chip);border-radius:16px}

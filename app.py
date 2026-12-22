@@ -1,4 +1,4 @@
-"""MakeRealm Link desktop. Shared HTTPS service by default, Shift for local use."""
+"""MakeRealm Link desktop. Shift for local chat, --desk for browser-only assistance."""
 import asyncio
 import base64
 import ctypes
@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import tempfile
 import threading
 from time import monotonic
@@ -19,6 +20,7 @@ import server
 HOME = Path(os.environ['LOCALAPPDATA']) / 'MakeRealmLink' / 'Realtime'
 LOCAL = 'http://127.0.0.1:8765'
 CLOUD = 'https://makerealm-link.pristinechant1.chatgpt.site'
+DESK = CLOUD + '/desk'
 BASE = Path(__file__).resolve().parent
 TITLE = 'MakeRealm Link'
 stop = threading.Event()
@@ -275,6 +277,27 @@ def address(value):
     return value.lower()
 
 
+def _open_desk():
+    """Open a fixed public page. No invitation, endpoint, profile or bridge is passed."""
+    try:
+        os.startfile(DESK, 'open')
+        return True
+    except OSError:
+        return False
+
+
+def _chat_page(url, home):
+    """Only the chat document may call native controls, including before sign-in."""
+    if not isinstance(url, str) or not url or any(c in url for c in '\r\n\t\\'):
+        return False
+    try:
+        page = urlsplit(url)
+    except ValueError:
+        return False
+    return (page.scheme + '://' + page.netloc == home and page.path in ('', '/', '/index.html')
+            and not page.username and not page.password)
+
+
 class Desktop:
     def __init__(self, home):
         self.home = home
@@ -282,6 +305,49 @@ class Desktop:
         self._scanning = threading.Lock()
         self._pinned = False
         self._floating = None
+
+    def _bind_bridge(self):
+        # WinForms invokes before_show on the UI thread, ahead of the first
+        # WebView2 navigation. Login redirects can load without Python access.
+        window.native.webview.NavigationStarting += self._navigating
+
+    def _navigating(self, sender, args):
+        try:
+            sender.CoreWebView2.Settings.IsWebMessageEnabled = _chat_page(str(args.Uri), self.home)
+        except Exception:
+            # Never load another document with the previous page's permissions.
+            args.Cancel = True
+
+    def _chat(self):
+        try:
+            return _chat_page(window.get_current_url(), self.home)
+        except Exception:
+            return False
+
+    def open_desk(self):
+        return self._chat() and _open_desk()
+
+    def open_responder(self):
+        if not self._chat() or self.home != CLOUD:
+            return False
+        try:
+            # Never pass the invitation, cookies or a URL to the child.
+            args = [sys.executable]
+            allowed = {'SYSTEMROOT', 'WINDIR', 'LOCALAPPDATA', 'APPDATA', 'PATH', 'USERPROFILE',
+                       'TEMP', 'TMP', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+                       'PROGRAMW6432', 'SYSTEMDRIVE', 'HOMEDRIVE', 'HOMEPATH', 'COMSPEC',
+                       'USERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS'}
+            if not getattr(sys, 'frozen', False):
+                allowed.update({'PYTHONPATH', 'PYTHONUTF8'})
+            env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+            if getattr(sys, 'frozen', False):
+                env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+            else:
+                args.append(str(BASE / 'app.py'))
+            subprocess.Popen(args + ['--responder'], cwd=BASE, env=env, close_fds=True)
+            return True
+        except OSError:
+            return False
 
     def float_mode(self, state, corner, pin, size):
         return self._float_mode(state, corner, pin, size, False)
@@ -298,7 +364,7 @@ class Desktop:
         denied = {'ok': False, 'error': '请返回可信的聊天页面再切换悬浮窗。'}
         failed = {'ok': False, 'error': '暂时无法切换悬浮窗，请还原窗口后重试。'}
         try:
-            if not (window.get_current_url() or '').startswith(self.home + '/'):
+            if not self._chat():
                 return denied
             from System import Action
             form = window.native
@@ -306,7 +372,7 @@ class Desktop:
 
             def change():
                 try:
-                    if not str(form.webview.Source.AbsoluteUri).startswith(self.home + '/'):
+                    if not _chat_page(str(form.webview.Source.AbsoluteUri), self.home):
                         result.update(denied)
                         return
                     if self._floating is None:
@@ -332,7 +398,7 @@ class Desktop:
                 or not self._scanning.acquire(False)):
             return unavailable
         try:
-            if not window.get_current_url().startswith(self.home + '/'):
+            if not self._chat():
                 return unavailable
             data = base64.b64decode(encoded, validate=True)
             if len(data) != byteLength:
@@ -344,13 +410,15 @@ class Desktop:
             self._scanning.release()
 
     def pin(self):
-        if not (window.get_current_url() or '').startswith(self.home + '/'):
+        if not self._chat():
             return False
         # Dispatch asynchronously to the WebView2 UI thread.
         from System import Action
         form = window.native
         value = not self._pinned
         def update():
+            if not _chat_page(str(form.webview.Source.AbsoluteUri), self.home):
+                return
             form.TopMost = value
             if self._floating and self._floating.current:
                 state, corner, _, size = self._floating.current
@@ -360,7 +428,7 @@ class Desktop:
         return value
 
     def switch_server(self):
-        if not (window.get_current_url() or '').startswith(self.home + '/'):
+        if not self._chat():
             return False
         if not self._busy.acquire(False):
             return False
@@ -381,6 +449,8 @@ class Desktop:
                 return False
             if target not in (LOCAL,CLOUD) and not alert('信任并打开该团队服务？\n\n' + target + '\n\n此服务提供网页并保存你的账号和消息。请确认地址来自群主。', True):
                 return False
+            if not self._chat():
+                return False
             (HOME / 'endpoint.txt').write_text(target, encoding='utf8')
             self.home = target
             window.load_url(target)
@@ -389,17 +459,25 @@ class Desktop:
             self._busy.release()
 
     def agent_status(self, uid):
+        if not self._chat():
+            return dict(codex=False, openai=False, deepseek=False)
         return agent_bridge.status(window, self.home, HOME, uid)
 
     def agent_configure(self, uid, provider):
+        if not self._chat():
+            return {'ok': False, 'error': '请先返回聊天页面。'}
         return agent_bridge.configure(window, self.home, HOME, uid, provider, self._busy, stop)
 
     def agent_ask(self, uid, provider, prompt):
+        if not self._chat():
+            raise agent_bridge.AgentError('请先返回聊天页面。')
         return agent_bridge.ask(window, self.home, HOME, uid, provider, prompt, self._busy, stop)
 
     def ask(self, prompt):
         # Older web clients still require a current signed-in account and
         # confirmation of the complete text in a separate native window.
+        if not self._chat():
+            raise agent_bridge.AgentError('请先返回聊天页面。')
         return agent_bridge.ask(window, self.home, HOME, None, 'codex', prompt, self._busy, stop, legacy=True)
 
 
@@ -498,6 +576,26 @@ def _check_floating():
 
 def main(check=False, float_test=False):
     global window
+    if sys.argv[1:] == ['--responder-network-test']:
+        from responder import check_network
+        return 0 if check_network() else 6
+    if any(arg in ('--responder', '--responder-test', '--responder-network-test') for arg in sys.argv[1:]):
+        if len(sys.argv) != 2:
+            return 2
+        from responder_ui import launch, ProfileError
+        try:
+            return launch(test=sys.argv[1] == '--responder-test')
+        except (OSError, ProfileError) as exc:
+            if sys.argv[1] != '--responder-test':
+                alert(str(exc) if isinstance(exc, ProfileError) else '请检查应答器档案目录和系统权限。')
+            return 5
+    if '--desk' in sys.argv[1:]:
+        if sys.argv[1:] != ['--desk']:
+            return 2
+        if _open_desk():
+            return 0
+        alert('无法打开默认浏览器。请在浏览器中打开临时协助页面。\n\n' + DESK)
+        return 4
     HOME.mkdir(parents=True, exist_ok=True)
     try:
         home = address((HOME/'endpoint.txt').read_text(encoding='utf8'))
@@ -520,9 +618,11 @@ def main(check=False, float_test=False):
     if float_test:
         home = mock[0]
     webview.settings['ALLOW_DOWNLOADS'] = True
-    window = webview.create_window(TITLE, home, js_api=Desktop(home), hidden=check, focus=not float_test,
+    bridge = Desktop(home)
+    window = webview.create_window(TITLE, home, js_api=bridge, hidden=check, focus=not float_test,
                                    width=1050, height=750,
                                    min_size=(380,520), background_color='#f5f5f7')
+    window.events.before_show += bridge._bind_bridge
     passed = threading.Event()
     def verify():
         try:
@@ -553,4 +653,4 @@ if __name__ == '__main__':
             HOME = Path(tmp)
             sys.exit(main(True, '--float-test' in sys.argv))
     else:
-        main()
+        sys.exit(main())

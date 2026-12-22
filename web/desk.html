@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><meta name="referrer" content="no-referrer">
+<title>远程任务 · MakeRealm Link</title>
+<link rel="icon" href="/link.svg"><link rel="manifest" href="/desk.webmanifest">
+<link rel="stylesheet" href="/desk.css">
+<script defer src="/desk-qr.js"></script><script defer src="/desk-jobs.js"></script><script defer src="/desk.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="mark" viewBox="0 0 48 36"><path fill="currentColor" stroke="none" d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/></symbol>
+<symbol id="point" viewBox="0 0 24 24"><path d="M4 3.5 20.5 11 14 13.6 11 20Z"/></symbol>
+<symbol id="pc" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="13.5" rx="3"/><path d="M12 17v3.5m-4 0h8"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="7" width="12" height="14" rx="3"/><path d="M5 16a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h9"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v11c0 1.2-.8 2-2 2H6c-1 0-2-.8-2-2V5c0-1.2 1-2 2-2Zm7 0v6h6M8 13h7m-7 4h5"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 4.5-4 9-8 11-4-2-8-6.5-8-11V5Z"/><path d="m8 12 3 3 5-6"/></symbol>
+</svg>
+<header class="top">
+<a class="brand" href="/" title="返回 MakeRealm Link"><svg viewBox="0 0 48 36"><use href="#mark"/></svg><span>MakeRealm <b>Link</b></span></a>
+<div id="deskPresence" hidden><i></i><span id="deskStatus" role="status"></span><time id="deskClock"></time></div>
+<div class="topEnd">
+<button id="deskGuide" class="soft" type="button"><svg><use href="#shield"/></svg>使用说明</button>
+<button type="button" id="deskStop" hidden class="stop">断开</button>
+</div>
+</header>
+<main id="deskLobby">
+<div class="art" id="deskArt" aria-hidden="true">
+ <div class="aura"></div>
+ <div class="sculpture">
+  <div class="plate far"><div class="ribbon"></div></div>
+  <div class="plate middle"><div class="ribbon"></div></div>
+  <div class="plate front">
+    <div class="glassHead"><i></i><i></i><i></i></div>
+    <svg class="glassMark" viewBox="0 0 48 36"><use href="#mark"/></svg>
+  </div>
+  <div class="trace"><i></i><b></b></div>
+  <svg class="arrowGlass" viewBox="0 0 64 68"><defs>
+   <linearGradient id="arrowLight" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#edf6ff"/><stop offset="1" stop-color="#adbef2"/></linearGradient>
+  </defs><path d="M5 28Q1 30 6 32L25 39 32 59Q34 64 36 59L59 7Q61 2 56 5Z M26 39 L57 7" stroke="#fff" stroke-width="2.4" fill="url(#arrowLight)"/></svg>
+ </div>
+</div>
+<section class="pane" id="deskHost" hidden>
+ <div class="over"><svg><use href="#pc"/></svg>跨设备协作</div>
+ <h1>远程任务</h1>
+ <div id="deskOwner" hidden>
+  <p>让另一台设备整理文件、提取待办，或邀请你的 AI 向本机派发任务。收到邀请的一方无需登录。</p>
+  <div class="stack">
+   <button class="primary" id="deskHelp"><svg><use href="#pc"/></svg>连接另一台设备</button>
+   <button class="soft" id="deskAsk"><svg><use href="#mark"/></svg>邀请 AI 派发任务</button>
+  </div>
+  <button class="text" id="deskHasInvite">我有邀请链接</button>
+ </div>
+ <div id="deskGuest" hidden>
+  <p>粘贴收到的邀请链接或提示词，核对后即可加入，无需登录。</p>
+  <form id="deskPasteForm"><label for="deskPaste">任务邀请</label>
+  <div class="paste"><input id="deskPaste" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在此粘贴邀请" maxlength="6000" required>
+  <button class="primary" type="submit" aria-label="打开邀请">继续</button></div></form>
+  <a href="/?return=desk" id="deskLogin" class="text">登录后发起任务 <span>↗</span></a>
+  <button class="text" id="deskBack" hidden>返回发起任务</button>
+ </div>
+ <p class="fine"><svg><use href="#shield"/></svg>不共享屏幕。每项操作都由执行端确认。</p>
+</section>
+<section class="pane" id="deskOffer" hidden>
+ <div class="over"><i class="signal"></i>等待另一端加入</div><h1 id="offerTitle">发送邀请</h1>
+ <p id="offerHelp"></p>
+ <div class="pairActions">
+  <button class="primary" id="deskCopyPrompt"><svg><use href="#mark"/></svg>复制 AI 提示词</button>
+  <button class="soft" id="deskCopy"><svg><use href="#copy"/></svg>复制邀请链接</button>
+  <button id="deskShowQR" class="text" aria-expanded="false">显示二维码</button>
+ </div>
+ <p class="fine">邀请 5 分钟内有效，仅可使用一次。请私下发送。</p>
+</section>
+<section class="pane" id="deskArrive" hidden>
+ <div class="over">任务邀请</div><h1 id="joinTitle"></h1>
+ <p id="joinDesc"></p>
+ <p class="explain">本次连接不共享屏幕。每个任务开始前，执行端可以查看操作范围并拒绝。</p>
+ <button id="deskJoin" class="primary">同意并申请连接</button>
+ <button id="deskDecline" class="text">拒绝邀请</button>
+</section>
+<section class="pane" id="deskProof" hidden>
+ <div class="over">核对身份</div><h1>核对另一台设备</h1>
+ <p>请在原来的对话中向对方索取六位校验码。确认对方身份后再输入。</p>
+ <form id="verifyForm">
+ <input id="deskVerify" aria-label="六位校验码" autocomplete="off" placeholder="000000" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required>
+ <button id="deskApprove" class="primary">确认临时连接</button>
+ </form>
+ <p class="fine" id="allowDesc"></p>
+</section>
+<section class="pane" id="deskWait" hidden>
+ <div class="over">等待对方确认</div><h1>核对校验码</h1>
+ <p>仅将这六位数字告知邀请方。等待确认时，请保留此页面。</p>
+ <output id="deskCode" aria-label="六位校验码"></output>
+ <p class="fine">如果对方身份不符，请立即断开。</p>
+</section>
+<section class="pane" id="deskEnded" hidden>
+ <div class="over">远程任务</div><h1 id="endTitle">已断开连接</h1>
+ <p id="endDetail"></p>
+ <a class="primary" href="/desk">返回远程任务</a>
+</section>
+</main>
+<main id="deskRoom" hidden>
+ <section class="workspace">
+ <div class="workspaceHead">
+  <div class="deviceIcon"><svg><use href="#pc"/></svg><i></i></div>
+  <div class="grow"><h2 id="deskRole"></h2><p id="deskScope"></p></div>
+  <button class="iconBtn" id="sessionRules" aria-label="连接详情" title="连接详情"><svg><use href="#shield"/></svg></button>
+ </div>
+ <div class="deskStream" id="stream" tabindex="0">
+  <div id="deskWelcome"><div class="miniArt" aria-hidden="true"><i></i><b><svg><use href="#mark"/></svg></b></div>
+   <h2 id="readyTitle"></h2><p id="readyHelp"></p>
+   <div id="samples" hidden>
+    <button>列出文件清单</button><button>找出重复文件</button><button>按类型打包</button>
+    <button>查找文字</button><button>提取待办</button><button>合并文稿</button><button>专注计时 25 分钟</button>
+   </div>
+  </div>
+  <div id="deskFeed" role="log" aria-live="polite"></div>
+  <section id="deskPlan" hidden>
+   <div class="eyebrow" id="planType">等待本机确认</div>
+   <h2 id="planTitle"></h2>
+   <p id="planText"></p>
+   <div id="filesBox">
+    <input id="deskFiles" type="file" multiple hidden>
+    <div class="simpleRow"><button id="deskPick" class="soft"><svg><use href="#file"/></svg>选择文件</button><span id="fileCount">仅处理本次选择</span><button id="deskForget" class="text" hidden>清除</button></div>
+    <div id="fileNames"></div>
+   </div>
+   <div id="manualBox" hidden>
+    <button class="soft" id="copyTask">复制给本机 AI</button>
+    <textarea id="manualResult" rows="4" maxlength="3500" placeholder="粘贴或填写人工核实的结果…" aria-label="本机处理结果"></textarea>
+   </div>
+   <p id="planHelp" class="fine"></p>
+   <div class="toolbar" id="reviewBtns">
+    <button id="deskReject" class="soft">拒绝</button><button id="deskRun" class="primary">确认执行</button>
+   </div>
+   <div id="runState" hidden><progress id="deskProgress" max="100" value="0"></progress><div class="simpleRow"><span id="progressText">正在处理</span><button id="deskHalt" class="stop">停止任务</button></div></div>
+  </section>
+  <div id="deskLocal" hidden>
+   <div class="simpleRow"><h3>本机结果</h3><span class="privacy" id="resultScope">仅本机可见</span></div>
+   <pre id="taskOutput" tabindex="0"></pre>
+   <div class="simpleRow"><button id="deskSave" class="soft" hidden>保存副本</button><button id="shareDetail" class="soft">分享明细</button><button class="text" id="dismissDetail">收起</button></div>
+  </div>
+ </div>
+ <div id="deck">
+  <div id="activeTask" hidden><span id="runningLabel"></span><button class="stop" id="deskCancelTask">取消任务</button></div>
+  <form id="deskTalk">
+   <textarea rows="1" maxlength="1800" id="deskInput" aria-label="输入任务或补充说明" placeholder="让这台设备做点什么…"></textarea>
+   <div class="composeFoot">
+    <span id="deskHint"></span>
+    <button class="primary" id="deskSend" aria-label="发送任务" disabled><svg><use href="#send"/></svg></button>
+   </div>
+  </form>
+ </div>
+ </section>
+</main>
+<dialog id="deskDialog" aria-labelledby="modalTitle">
+ <header><h2 id="modalTitle"></h2><button id="deskCancel" aria-label="关闭">×</button></header>
+ <div id="detailPanel" hidden>
+  <p>请核对文字中的文件名和隐私信息。确认后这些文字会发送给另一端，原始文件留在本机。</p>
+  <textarea id="detailPreview" rows="8" maxlength="6000" aria-label="将要分享的明细"></textarea>
+  <button id="confirmDetail" class="primary">确认发送文字</button>
+ </div>
+ <div id="guidePanel" hidden>
+  <div class="step"><b>01</b><div><h3>把设备临时连起来</h3><p>发起方登录后发出邀请，另一端打开链接即可加入。请在原来的对话中核对六位校验码。</p></div></div>
+  <div class="step"><b>02</b><div><h3>说明要做的事</h3><p>可以发起清点、查重、查找文字、提取待办、合并文稿、分类打包或专注计时。其他任务交由本机用户决定是否用自己的 AI 处理。</p></div></div>
+  <div class="step"><b>03</b><div><h3>由执行端确认</h3><p>只处理机主选择的文件。发起人先收到状态和数量，需要明细时再由机主确认。任一方都可以停止。</p></div></div>
+  <p class="fine">会话最长 2 小时。关闭或刷新页面、登录失效、持续失联 2 分钟会结束本次连接。全程不录屏，不接管系统键鼠。</p>
+ </div>
+ <div id="manualCopy" hidden><p>请复制下方内容，私下交给连接对象。</p><textarea readonly rows="5" aria-label="待复制内容"></textarea></div>
+ <div id="scan" hidden><canvas id="qr" aria-label="本次一次性邀请二维码"></canvas><p>请用另一台设备的相机扫码。二维码等同于邀请链接，请勿公开。</p></div>
+ <div id="modalNotice" role="alert" hidden></div>
+</dialog>
+<div id="deskNotice" role="status" hidden></div>
+<noscript>请允许本站使用 JavaScript 后再打开远程任务。</noscript>
+</body></html>

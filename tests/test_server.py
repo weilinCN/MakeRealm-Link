@@ -84,6 +84,26 @@ class Chat(unittest.IsolatedAsyncioTestCase):
                 if event["type"] == "message":
                     return event["message"]
 
+    async def test_room_private_invitation_filter(self):
+        alice, bob, _ = await self.group()
+        pair = 'a' * 64 + '.' + 'B' * 64
+        for text in ('请看\nhttps://example.test/connect#' + pair + '.mention.keep',
+                     'https://example.test/desk#' + pair + '.device', '/DESK#' + pair + '.helper'):
+            for ai in (True, False):
+                async with alice.post(self.messages, json=dict(text=text, ai=ai)) as response:
+                    self.assertEqual(response.status, 400)
+                    self.assertNotIn(pair, await response.text())
+            form = aiohttp.FormData()
+            form.add_field('text', text)
+            form.add_field('file', PNG, filename='preview.png', content_type='image/png')
+            async with alice.post(self.messages, data=form) as response:
+                self.assertEqual(response.status, 400)
+        self.assertFalse(list((self.data / 'files').iterdir()))
+        self.assertEqual((await self.api(bob, self.messages))['messages'], [])
+        for text in ('介绍 https://example.test/desk 与 https://example.test/connect',
+                     '/desk#help /connect?version=1 #apply=example /connect#' + pair[:-1]):
+            self.assertEqual((await self.api(alice, self.messages, dict(text=text)))['text'], text)
+
     async def test_room_agents(self):
         alice, bob, room = await self.group()
         other = await self.account('Bob', 'login')

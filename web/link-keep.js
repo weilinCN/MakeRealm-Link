@@ -23,7 +23,7 @@ window.LinkKeep=(()=>{
    if(!current(o)||v.session!==o.session)throw Error('请重新确认账号');
    const {id,secret,room,replyMode,lengthHint,expires}=v;
    const ref=PairWire.create();
-   await LinkStore.put(role(o.uid),ref,{id,secret,room,replyMode,lengthHint,expires,agent,name:v.name,uid:o.uid,persistent:true});
+   await LinkStore.put(role(o.uid),ref,{id,secret,room,replyMode,lengthHint,expires,agent,responder:v.responder||'browser',engine:v.engine||null,name:v.name,uid:o.uid,persistent:true});
    if(!current(o)){
     await LinkStore.remove(role(o.uid),ref);throw Error('已切换账号')
    }
@@ -73,12 +73,11 @@ window.LinkKeep=(()=>{
     const d=await relay('resume',{id:v.id,agent});
     if(!current(o)||links.get(agent)!==v)return;
     if(!d.phase)throw Error('暂时无法核对连接');
-    if(d.phase==='ended'||d.persistent!==true||d.replyMode!==v.replyMode){
+    if(d.phase==='ended'||d.persistent!==true||d.replyMode!==v.replyMode||!LinkReply.presence(v,d)){
      expire(agent,v);return
     }
     v.expires=d.expires;v.restoring=false;v.lost=false;
     v.accepted=d.version===LinkProtocol.version&&['question','ready','answered'].includes(d.phase);
-    v.online=d.online===true;
     if(v.accepted&&d.sourceId&&d.task)LinkReply.resume(links,agent,v,relay,d)
    }catch{
     if(current(o)&&links.get(agent)===v){v.lost=true;v.online=false;o.retry=true}
@@ -129,7 +128,18 @@ window.LinkKeep=(()=>{
      });
      if(!current(o))return
     }
-    o.hasWork=refs.length>0
+    const temporary=[...links].filter(([,v])=>!v.persistent&&v.responder==='runner');
+    for(const [id,v] of temporary){
+     if(!current(o)||links.get(id)!==v)continue;
+     if(v.expires<=Date.now()){expire(id,v);continue}
+     try{
+      const d=await relay('status',{id:v.id});
+      if(!current(o)||links.get(id)!==v)continue;
+      if(d.phase==='ended'||!LinkReply.presence(v,d))expire(id,v);
+      else v.lost=false
+     }catch{v.lost=true;o.retry=true}
+    }
+    o.hasWork=refs.length>0||temporary.length>0
    })().catch(()=>{o.retry=!!Array.from(links.values()).some(v=>v.ref)}).finally(()=>{
     o.running=null;
     if(!current(o))return;
@@ -164,7 +174,7 @@ window.LinkKeep=(()=>{
    LinkWindow.on('visibilitychange',()=>{if(!LinkWindow.doc().hidden)wake()})
   }
   const ready=()=>owner?.startup||Promise.resolve();
-  return {init,start,pause,ready,save,disconnect,expire}
+  return {init,start,pause,ready,save,disconnect,expire,wake}
  }
  return Object.freeze({bind})
 })();

@@ -96,6 +96,26 @@ const ping=await call(a,messages,{text:'请看',mentionId:id,nonce:'ping'});
 assert.equal(ping.mentionName,join.name);assert.equal(ping.ai,false);
 const form=new FormData();form.set('file',new File(['abc'],'demo.txt'));form.set('agentId',String(id));
 await call(b,messages,form,400);assert.equal(files.size,0);
+// Ordinary rooms reject actual private links in messages, mentions, AI
+// replies and upload captions without applying the broader public-feed rule.
+const privatePair='a'.repeat(64)+'.'+'B'.repeat(64);
+const priorCount=sql.prepare('SELECT COUNT(*) n FROM messages').get().n;
+for(const text of ['请看\nhttps://example.test/connect#'+privatePair+'.mention.keep',
+  'https://example.test/desk#'+privatePair+'.device','/DESK#'+privatePair+'.helper']){
+ const error=await call(a,messages,{text},400);
+ assert(!JSON.stringify(error).includes(privatePair));
+ await call(a,messages,{text,mentionId:id},400);
+ await call(b,messages,{text,agentId:id},400);
+ const caption=new FormData();
+ caption.set('file',new File(['abc'],'demo.txt'));caption.set('text',text);
+ await call(a,messages,caption,400);
+}
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM messages').get().n,priorCount);
+assert.equal(files.size,0);
+for(const text of ['介绍 https://example.test/desk 与 https://example.test/connect',
+  '/desk#help /connect?version=1 #apply=example /connect#'+privatePair.slice(0,-1)]){
+ assert.equal((await call(a,messages,{text})).text,text);
+}
 await call(b,agents,{op:'policy',policy:'off'},403);
 await call(b,agents,{op:'remove',id:mine},403);
 await call(a,agents,{op:'policy',policy:'off'});
@@ -119,6 +139,8 @@ const sealed='MRL1.'+'a'.repeat(48);
 await call(a,sms,{text:'clear',agentId:secureId},400);
 await call(a,sms,{text:sealed,mentionId:id},403);
 assert.equal((await call(a,sms,{text:sealed,agentId:secureId})).text,sealed);
+const longSealed='MRL1.'+'a'.repeat(51995);
+assert.equal((await call(a,sms,{text:longSealed})).text,longSealed);
 await call(b,sas,undefined,403);
 await call(a,agents,{op:'remove',id});
 await call(b,messages,{...send,nonce:'gone'},403);
@@ -292,10 +314,16 @@ sql.exec(`ALTER TABLE link_pairings DROP COLUMN replyMode;
   ALTER TABLE link_pairings DROP COLUMN persistent;
   ALTER TABLE link_pairings DROP COLUMN ownerSeen;
   ALTER TABLE link_pairings DROP COLUMN originSession;
+  ALTER TABLE link_pairings DROP COLUMN engine;
+  ALTER TABLE link_pairings DROP COLUMN runnerState;
+  ALTER TABLE link_pairings DROP COLUMN responder;
   DROP TABLE agent_auto_replies;`);
 const legacyClaim=await pair(visitor,'claim',{invite:old.invite});
 assert.equal(legacyClaim.replyMode,'manual');
 assert.equal(legacyClaim.persistent,false);
+assert.equal(legacyClaim.responder,'browser');
+assert.equal(legacyClaim.runnerState,null);
+assert.equal(legacyClaim.engine,null);
 const oldApproval={id:old.id,agent,code:legacyClaim.code};
 await pair(b,'approve',{...oldApproval,replyMode:'mention'},409);
 await pair(b,'approve',oldApproval);
@@ -430,6 +458,192 @@ await call(a,sms,privatePost,400);
 const privateReply=await call(a,sms,{...privatePost,text:sealed});
 assert.equal(privateReply.autoReply,true);
 assert.equal(privateReply.text,sealed);
+
+// A browser is never a background responder. A runner is a self-reported
+// dedicated client, never a bearer of login/session or group-post authority.
+sql.exec("DELETE FROM limits");
+const manualOffer=await pair(b,'start',{room});
+await pair(visitor,'claim',{invite:manualOffer.invite,responder:'bad'},400);
+await pair(visitor,'claim',{invite:manualOffer.invite,engine:'agent'},400);
+await pair(visitor,'claim',{invite:manualOffer.invite,responder:'runner'},409);
+const browser=await pair(visitor,'claim',{invite:manualOffer.invite,engine:null});
+assert.equal(browser.responder,'browser');
+assert.equal(browser.runnerState,null);
+assert.equal(browser.engine,null);
+await pair(visitor,'check',{pass:browser.pass,engine:'local'},400);
+assert.equal((await pair(visitor,'check',{pass:browser.pass,engine:null})).engine,null);
+await pair(visitor,'check',{pass:browser.pass,runnerState:'ready'},409);
+await pair(b,'approve',{id:manualOffer.id,agent,code:browser.code,responder:'runner'},409);
+await pair(b,'approve',{id:manualOffer.id,agent,code:browser.code,engine:'local'},400);
+await pair(b,'approve',{id:manualOffer.id,agent,code:browser.code});
+await pair(visitor,'accept',{pass:browser.pass,version,responder:'runner'},409);
+await pair(visitor,'accept',{pass:browser.pass,version,engine:'cloud'},400);
+await pair(visitor,'accept',{pass:browser.pass,version});
+const browserPing=await pair(b,'status',{id:manualOffer.id,runnerState:'ready'});
+assert.equal(browserPing.online,true);assert.equal(browserPing.runnerState,null);
+assert.equal(browserPing.responder,'browser');
+assert.equal(browserPing.engine,null);
+const publicAgent=async()=> (await call(a,agents)).agents.find(t=>t.id===agent);
+assert.equal((await publicAgent()).runnerState,null);
+assert.equal((await publicAgent()).engine,null);
+const runConfig={responder:'runner',replyMode:'self',persistent:true};
+const runOffer=await pair(b,'start',{room,replyMode:'self',persistent:true});
+for(const engine of ['unspecified','',null,[],false,{name:'local'}]){
+ await pair(visitor,'claim',{invite:runOffer.invite,responder:'runner',engine},400);
+}
+const machine=await pair(visitor,'claim',{invite:runOffer.invite,responder:'runner'});
+const runOwner={id:runOffer.id},runPass={pass:machine.pass};
+const runCheck=runnerState=>pair(visitor,'check',{...runPass,responder:'runner',runnerState});
+const runStatus=()=>pair(b,'status',runOwner);
+assert.equal(machine.responder,'runner');assert.equal(machine.runnerState,'paused');
+assert.equal(machine.engine,'agent');
+assert.equal((await runStatus()).responder,'runner');
+await pair(visitor,'check',{...runPass,runnerState:'offline'},400);
+await pair(visitor,'check',{...runPass,responder:'browser'},409);
+const approvalData={...runOwner,agent,code:machine.code,...runConfig};
+await pair(b,'approve',{...approvalData,responder:undefined},409);
+await pair(b,'approve',{...approvalData,responder:'browser'},409);
+const machineApproval=await pair(b,'approve',approvalData);
+assert.equal(machineApproval.responder,'runner');
+assert.equal(machineApproval.runnerState,'paused');
+assert.equal(machineApproval.engine,'agent');
+ended(await pair(visitor,'check',{pass:browser.pass}));
+assert.equal((await runCheck('paused')).phase,'protocol');
+const consentData={...runPass,version,...runConfig};
+await pair(visitor,'accept',{...consentData,responder:undefined},409);
+await pair(visitor,'accept',{...consentData,responder:'browser'},409);
+const machineConsent=await pair(visitor,'accept',consentData);
+assert.equal(machineConsent.responder,'runner');
+assert.equal(machineConsent.runnerState,'paused');
+assert.equal(machineConsent.engine,'agent');
+// Already approved responders from before category reporting remain generic.
+sql.exec('ALTER TABLE link_pairings DROP COLUMN engine');
+assert.equal((await runStatus()).engine,'agent');
+assert.equal((await runCheck('paused')).engine,'agent');
+const beforeReady=await mention(b);
+await askFor(runOwner,beforeReady,409);
+await runCheck('error');
+assert.equal((await runStatus()).runnerState,'error');
+await askFor(runOwner,beforeReady,409);
+await runCheck('ready');
+await askFor(runOwner,beforeReady,409);
+const forMe=await mention(b);
+const readyMachine=await pair(b,'resume',{...runOwner,agent});
+assert.equal(readyMachine.responder,'runner');assert.equal(readyMachine.runnerState,'ready');
+assert.equal(readyMachine.online,true);
+assert.equal(readyMachine.engine,'agent');
+const shown=await publicAgent();
+assert.equal(shown.replyMode,'self');assert.equal(shown.responder,'runner');assert.equal(shown.runnerState,'ready');
+assert.equal(shown.engine,'agent');
+for(const field of ['peer','device','seen','session','pass','task','code','question','answer'])assert(!Object.hasOwn(shown,field));
+// A runner cannot pick up manually commissioned drafts, attachments, other
+// people's questions in self mode, or any automatic AI-to-AI chain.
+await pair(b,'ask',{...runOwner,agent,box:question},403);
+await askFor(runOwner,await mention(a),409);
+await askFor(runOwner,await mention(b,{ai:true}),409);
+await askFor(runOwner,await mention(b,{replyId:turn.id}),409);
+sql.prepare('UPDATE link_pairings SET seen=? WHERE id=?').run(Date.now()-31000,runOwner.id);
+assert.equal((await runStatus()).runnerState,'offline');
+assert.equal((await runStatus()).online,false);
+assert.equal((await publicAgent()).replyMode,undefined);
+assert.equal((await publicAgent()).engine,undefined);
+await askFor(runOwner,forMe,409);
+// A poll without a progress report must not manufacture readiness.
+assert.equal((await runCheck()).runnerState,'offline');
+await runCheck('working');
+const autoJob=await askFor(runOwner,forMe);
+const unreported=await runCheck();
+assert.equal(unreported.phase,'paused');
+for(const k of ['box','task','sourceId'])assert(!Object.hasOwn(unreported,k));
+const job=await runCheck('working');
+assert.equal(job.task,autoJob.task);assert.equal(job.sourceId,forMe.id);
+assert.equal(job.box,question);assert.equal(job.ownerOnline,true);
+assert.equal(job.runnerState,'working');
+sql.prepare('UPDATE link_pairings SET ownerSeen=? WHERE id=?').run(Date.now()-61000,runOwner.id);
+const unattended=await runCheck('working');
+assert.equal(unattended.phase,'paused');assert.equal(unattended.ownerOnline,false);
+assert.equal(unattended.box,undefined);
+await pair(visitor,'answer',{...runPass,task:autoJob.task,box:answer},409);
+assert.equal((await runStatus()).phase,'question');
+await visitorReply(runPass,autoJob.task);
+const payload=post(runOwner,autoJob.task,forMe);
+await call(visitor,messages,payload,401);
+assert.equal((await pair(b,'status',{...runOwner,task:autoJob.task})).box,answer);
+const delivered=await call(b,messages,payload);
+assert.equal(delivered.autoReply,true);
+await call(b,messages,{...payload,nonce:'duplicate-runner'},403);
+await askFor(runOwner,forMe,409);
+// Paused/failed responders must not block a fresh question for 90 seconds,
+// or resurrect a pending reply even if the owner already fetched the answer.
+for(const runnerState of ['paused','error'])for(const answered of [false,true]){
+ const target=await mention(b);
+ const {task}=await askFor(runOwner,target);
+ assert.equal((await runCheck('working')).task,task);
+ if(answered){
+  await visitorReply(runPass,task);
+  assert.equal((await pair(b,'status',{...runOwner,task})).box,answer);
+ }
+ const discarded=await runCheck(runnerState);
+ assert.equal(discarded.phase,'ready');assert.equal(discarded.runnerState,runnerState);
+ const status=await pair(b,'status',{...runOwner,task});
+ assert.equal(status.phase,'ready');assert.equal(status.consumed,target.id);
+ for(const field of ['box','task','sourceId','deadline']){
+  assert(!Object.hasOwn(discarded,field));assert(!Object.hasOwn(status,field));
+ }
+ const cleared=sql.prepare('SELECT * FROM link_pairings WHERE id=?').get(runOwner.id);
+ for(const field of ['question','answer','task','sourceId','deadline'])assert.equal(cleared[field],null);
+ const whilePaused=await mention(b);
+ await mention(a); // Out of scope for this self-only grant.
+ await mention(b,{ai:true});
+ await runCheck('ready');
+ assert.equal((await runStatus()).consumed,whilePaused.id);
+ await askFor(runOwner,whilePaused,409);
+ await pair(visitor,'answer',{...runPass,task,box:answer},409);
+ await call(b,messages,post(runOwner,task,target),403);
+ await askFor(runOwner,target,409);
+}
+const secondJob=await mention(b);
+const activeJob=await askFor(runOwner,secondJob);
+await pair(b,'cancel',runOwner);
+ended(await runCheck('ready'));
+ended(await visitorReply(runPass,activeJob.task));
+await call(b,messages,post(runOwner,activeJob.task,secondJob),403);
+
+// The responder may declare only a category. Changing it requires a fresh
+// invitation, even if both parties previously accepted the same reply scope.
+sql.exec('DELETE FROM limits');
+for(const engine of ['local','cloud','agent']){
+ const other=engine==='local'?'cloud':'local';
+ const {id,invite}=await pair(b,'start',{room,replyMode:'self',persistent:true});
+ const claim=await pair(visitor,'claim',{invite,responder:'runner',engine,model:'private-name',apiKey:'not-a-real-key'});
+ const {pass,code}=claim;
+ const approval={id,agent,code,...runConfig,engine};
+ const accept={pass,version,...runConfig,engine};
+ assert.equal(claim.engine,engine);
+ assert.equal((await pair(b,'status',{id})).engine,engine);
+ await pair(b,'approve',{...approval,engine:other},409);
+ if(engine!=='agent')await pair(b,'approve',{...approval,engine:undefined},409);
+ assert.equal((await pair(b,'approve',approval)).engine,engine);
+ assert.equal((await pair(b,'resume',{id,agent})).engine,engine);
+ await pair(visitor,'accept',{...accept,engine:other},409);
+ if(engine!=='agent')await pair(visitor,'accept',{...accept,engine:undefined},409);
+ assert.equal((await pair(visitor,'accept',accept)).engine,engine);
+ assert.equal((await pair(visitor,'check',{pass,runnerState:'ready',engine})).engine,engine);
+ assert.equal((await pair(visitor,'check',{pass})).engine,engine);
+ const restored=await pair(b,'resume',{id,agent});
+ assert.equal(restored.engine,engine);
+ const publicRow=await publicAgent();
+ assert.equal(publicRow.engine,engine);
+ for(const data of [claim,restored,publicRow])for(const privateField of ['apiKey','model'])assert(!Object.hasOwn(data,privateField));
+ const source=await mention(b);
+ const {task}=await askFor({id},source);
+ await pair(visitor,'check',{pass,runnerState:'paused',engine:other},409);
+ const stillActive=await pair(visitor,'check',{pass,runnerState:'working',engine});
+ assert.equal(stillActive.task,task);assert.equal(stillActive.engine,engine);
+ await pair(b,'cancel',{id});
+ ended(await pair(visitor,'check',{pass,engine}));
+}
+
 // Permanent grants are device-bound authorizations, never account sessions.
 // Test the real sign-in / sign-out flow including cleanup of expired sessions.
 sql.exec('DELETE FROM limits');
@@ -587,5 +801,5 @@ await call(a,'rooms/1/remove',{userId:2});
 assert.equal(linkedRow(leftGroup.id),undefined);
 ended(await readLink(leftGroup));
 ended(await resumeLink(leftGroup));
-console.log('PASS',requests,'local requests, manual and scoped automation, five-turn limit, encrypted rooms, migration, persistence, recovery and revocation');
+console.log('PASS',requests,'local requests, browser and runner isolation, readiness, scoped automation, five-turn limit, encrypted rooms, migration, persistence, recovery and revocation');
 sql.close();

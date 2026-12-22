@@ -3,6 +3,7 @@
 // snapshots, serialized field values or copies of invitation material.
 window.LinkSheets=(()=>{
  const paths={
+  pin:'m14 3 7 7-2 1-4 4-.5 4-10-10L9 9l4-4 1-2ZM9.5 14.5 3 21',
   group:'M12 11a4 4 0 1 0-8 0a4 4 0 1 0 8 0M2 21v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M18 4v8m-4-4h8',
   invite:'M3 5h18v5a2 2 0 1 0 0 4v5H3v-5a2 2 0 1 0 0-4V5ZM14 5v2m0 4v2m0 4v2',
   join:'M4 13a8 8 0 1 1 4 6l-5 2 1.2-5M9 11.5l2 2 4-4',
@@ -81,7 +82,7 @@ window.LinkSheets=(()=>{
     top.append(b);continue
    }
    const home=b.id==='backToHub',account=/个人资料|外观与设置/.test(t);
-   const key=home?'home':b.id==='accessSettings'?'join':b.id==='quietRoom'?'bell':
+   const key=home?'home':b.id==='accessSettings'?'join':b.id==='quietRoom'?'bell':b.id==='pinRoom'?'pin':
     /个人资料/.test(t)?'profile':/设置/.test(t)?'settings':
     /悬浮窗/.test(t)?'window':/展开侧栏|专注/.test(t)?'focus':'layer';
    const target=home||account?personal:b.id==='accessSettings'?group:view;

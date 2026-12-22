@@ -57,11 +57,16 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
     async def test_public_posts(self):
         route, agents = 'hub/posts', 'rooms/1/agents'
         await self.call(self.fresh, route, None, 401)
-        post = dict(op='publish', title='开场', body='第一句对白', nonce='sample-1', confirm=True)
+        post = dict(op='publish', title='开场', body='介绍 https://example.test/desk 与 https://example.test/connect',
+                    nonce='sample-1', confirm=True)
         await self.call(self.b, route, dict(post, confirm=False), 403)
         for body in [self.first['invite'], 'https://example.test/connect#'+'c'*64+'.'+'d'*64,
+                     'https://example.test/desk#'+'a'*64+'.'+'b'*64+'.helper',
+                     '#apply=private', '%2523apply%253Dtest', '/connect?test', '/desk?test',
+                     '%2Fdesk%23private', '/de\u200dsk #test',
                      '%23join%3Dtest', '山'*2001, 'sk-proj-'+'q'*49, '\u200d']:
             await self.call(self.b, route, dict(post, body=body), 400)
+        await self.call(self.b, route, dict(post, title='/desk#private'), 400)
         await self.call(self.b, 'profile', dict(avatar=1, displayName='林野', portrait=''))
         agent = await self.call(self.b, agents, dict(op='join', name='小林', provider='codex'))
         signed = dict(post, room=1, agentId=agent['joinedId'])

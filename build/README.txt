@@ -16,12 +16,27 @@ Compare test-extract\binary.exe and test-extract\licenses.txt against the
 original files using Get-FileHash. Each build generates SHA256SUMS.txt.
 
 The installer prompts before writing to the current user's Programs folder,
-creating a Start menu shortcut and registering an uninstall entry in HKCU.
-Quit the app before updating or uninstalling. Uninstall preserves account
-and local application data. Sign out before uninstalling to disconnect.
+creating three Start menu shortcuts and registering an uninstall entry in HKCU.
+MakeRealm Link opens the desktop client. The remote tasks shortcut
+runs MakeRealmLink.exe --desk, which opens only the official /desk page in
+the default browser. Paste the invitation there. Do not pass an invitation
+on the command line. This path starts neither the local server nor WebView2.
+The responder shortcut runs MakeRealmLink.exe --responder. It loads only the
+bundled runner document. Test it with --responder-test. This check uses a
+hidden, private window and a temporary empty profile. It needs no network,
+model, API key or invitation. Exit code 5 indicates a responder failure.
+Run --responder-network-test separately to check the official relay with
+a credential-free request. It does not attempt to sign in or join a group.
+Use python build/pack_responder.py to rebuild the CLI archive.
+Quit the app and responder before updating or uninstalling. Uninstall preserves account
+and local application data. Revoke pairings in Link before uninstalling.
 Run MakeRealmLink.exe --self-test with port 8765 free. It uses a temporary
 data directory and a hidden WebView2 window. Exit codes: 0 success,
 2 local server failed, 3 login screen or bridge unavailable.
+Run MakeRealmLink.exe --float-test for a separate hidden WebView2 check on
+a temporary loopback port. Use python -m unittest discover -s tests -p
+"test_desk_native.py" to exercise the browser entry without opening a browser.
+Both PE file versions and the installer's display version should match 2.14.
 
 Preview signature
 =================

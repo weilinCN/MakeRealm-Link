@@ -259,6 +259,7 @@ window.Assist=(()=>{
    if(!request){text.focus();throw Error('请填写提示词。')}
    if(material&&!quote.value.trim()){quote.focus();throw Error('请保留需要总结的材料。')}
    if(question&&!quote.value.trim()){quote.focus();throw Error('请保留需要回应的问题。')}
+   if(LinkProtocol.hasInvitation(result))throw Error('请先移除一次性配对链接。');
    if(result.length>8000){(include.checked?preview:quote.value?quote:text).focus();throw Error('提示词和材料合计最多 8000 个字符，请删减后重试。')}
    return result
   }

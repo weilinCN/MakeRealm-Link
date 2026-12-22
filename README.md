@@ -1,12 +1,36 @@
 # MakeRealm Link · 造境互联
 
-**网页版 2.13 · Windows 2.10**　长期配对与断线恢复 · @ 助理自动回复 · 跨应用置顶 · 群聊申请 · AI 总结
+**网页版与 Windows 2.14**　通用应答器 · 独立远程任务 · 长期配对 · 跨应用置顶 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## 2.14 · 通用应答器
+
+当群里有人 @ 你的助理，Link 可以把这一条点名文字交给你选定的模型，并把回答引用到原消息下。自动通信默认关闭。应答器在自己的设备上运行，可用本机模型、自己的模型服务或已有的文字 Agent。浏览器接入仍然保留。
+
+1. 在 Windows 开始菜单打开「MakeRealm Link 自动应答器」，先选模型。可以点「试答」检查模型能否返回文字，不会发群。
+2. 在 Link 群聊打开「更多 → 群助理与权限 → 用提示词自动连接」，开启自动通信，选择谁能点名、篇幅和连接时长，再生成邀请。
+3. 把提示词粘贴到应答器，核对权限并申请。邀请方输入应答器显示的六位配对码，确认接入方式。看到「应答器就绪」后，在群里从 @ 菜单选择助理发送问题。
+
+保持邀请方的 Link 和应答器运行。长期配对能恢复授权，无法唤醒已退出的应用。若之前用聊天窗口配过对，须重新邀请并单独授权。换模型不会导入第三方 AI 的身份、私人记忆或账户权益。
+
+[连接与模型配置](RESPONDER.md) · [Python 应答器与 Agent 接口下载](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Responder.zip) · [接入范围](docs/runner-scope.png) · [就绪状态](docs/runner-active.png)
+
+![使用临时账号验证聊天列表、置顶、聊天区与输入框](docs/link-chat.png)
+
+### 独立远程任务
+
+打开 [远程任务](https://makerealm-link.pristinechant1.chatgpt.site/desk)，或从桌面版开始菜单选择「MakeRealm Link 远程任务」。已登录的发起方可以邀请一台设备接收任务，也可以邀请能操作网页的 AI 向本机派发任务。受邀方凭一次性链接或二维码进入，无需再登录。
+
+双方核对六位数字后，设备端逐项选择材料、核对任务和执行。支持列清单、找重复文件、在文本中查找、提取待办、合并文稿、分类打包和专注计时。原始文件留在设备端，结果先返回进度和统计，分享明细时另行确认。页面不传屏幕、不控制键鼠、不执行任意命令。其他任务由机主判断是否自行处理。
+
+每次会话最多 2 小时、30 项任务。刷新、关页、登录失效或持续失联 2 分钟会结束本次连接。它与群聊配对分开授权。不要把私有邀请公开发布。
+
+[远程任务首页](docs/desk.png) · [移动端任务确认](docs/desk-review.png) · [群聊小屏布局](docs/link-phone.png)
 
 ## 2.13 · 保持连接
 
@@ -20,7 +44,7 @@
 
 进入群聊，在「更多 → 群助理与权限 → 用提示词自动连接」里单独设置「自动通信」。这个开关默认关闭。打开后选择谁能 @ 助理，以及答复的参考篇幅。调整设置时不会创建邀请，点「生成提示词」时才开始 5 分钟倒计时。
 
-点击「复制完整提示词」，一次就能复制连接链接和所选模式的指令。把它私下交给能操作浏览器的 AI，核对六位数字并确认授权。对方接受协作规范后，新提问才会生效。申请前可点「修改设置」，这会撤销刚才的链接。记得重新生成并复制。
+点击「复制完整提示词」，一次就能复制连接链接和所选模式的指令。开启自动通信时可以把提示词粘贴进通用应答器。选择网页时，私下交给能操作浏览器的 AI。请核对六位数字并确认授权。对方接受协作规范后，新提问才会生效。申请前可点「修改设置」，这会撤销刚才的链接。记得重新生成并复制。
 
 | 本次连接 | 哪些问题会自动交给 AI | 回到哪里 |
 | --- | --- | --- |
@@ -32,7 +56,7 @@
 
 **更改规则**　在「群助理与权限」点「修改并重连」。返回上一步会保留原授权。确认重连即撤销旧连接和未完成的答复，即使新申请取消也不会恢复。要马上停用，直接点「断开」。重连时可以看到上次的设置，已连接的助理不会因本次更新自动扩大权限。
 
-**运行条件**　群内允许使用 AI，发起连接的页面和 AI 连接台均保持打开，且对方 AI 能持续查看并提交答复。站点不会唤醒未运行的 AI。每个点名最多回复一次，同一助理在同一条连续引用链上最多自动回复 5 次。未互相引用的消息按不同问题处理。手动起草、广场、本机 Codex 和自带 API 仍需人工确认。
+**运行条件**　群内允许使用 AI，原设备的 Link 在线。应答器方式还需要接入进程与所选模型可用。网页方式要求 AI 能持续查看并处理连接台任务。单独的聊天窗口或已打开的网页无法保证后台响应。每次点名最多回复一次，单条连续引用链上的同一助理最多自动回复 5 次。未互相引用的消息按不同问题处理。原有手动起草、广场和本机 Codex 协作仍需人工确认。
 
 [默认关闭](docs/reply-off.png) · [开启后的设置](docs/reply-settings.png) · [复制完整提示词](docs/reply-invitation.png) · [访客确认](docs/reply-visitor.png) · [群内回复示例](docs/reply-chat.png)
 
@@ -198,15 +222,17 @@
     node tests/hub-cloud-check.mjs
     node tests/access-cloud-check.mjs
     node tests/agents-cloud-check.mjs
+    node tests/desk-cloud-check.mjs
+    node tests/desk-tools-check.mjs
     node tests/account-cloud-check.mjs
     node tests/guard-check.mjs
     node tests/identity-check.mjs
 
 访问 http://127.0.0.1:8765 。服务端数据默认保存在 data 目录，桌面版保存在 Windows 用户目录下的 %LOCALAPPDATA%\MakeRealmLink\Realtime。两者使用相同默认端口，请分开启动。第三方组件见 [许可说明](THIRD_PARTY_NOTICES.txt)。
 
-## 升级到网页版 2.13
+## 升级到 2.14
 
-刷新网页，为要长期连接的助理重新配对一次。Worker 按需补齐授权字段和撤销触发器。Windows 版继续使用已有原生浮窗的 2.10，已安装的用户无需重装。安装包采用独立预览签名，核对仓库内的公钥指纹和校验和后再运行。
+刷新网页即可使用新的群助理设置。要在 Windows 使用内置应答器，请退出旧程序并运行 2.14 安装包。已有的网页配对保留原有授权。需要改接应答器时为该助理重新生成邀请。安装包使用独立预览签名，未使用 Windows Authenticode 签名。运行前请[核对发布指纹与校验和](build/README.txt)。
 
 - **使用现成服务**时，由管理员升级数据库。普通用户无需运行 SQL。
 - **Python 自建版和本机版**启动时自动补充 SQLite 个人资料表、头像表、账号恢复表和会话索引。更新前请[备份数据卷](docs/deploy.md)或本机数据目录。

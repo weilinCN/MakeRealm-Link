@@ -459,6 +459,7 @@
   const [title,detail]=modes[replyMode];
   $('modeTitle').textContent=$('scopeLine').textContent=title;
   $('modeDetail').textContent=detail;
+  if(replyMode!=='manual')$('modeChange').textContent='网页需由 AI 持续查看。若 AI 只能按次对话，请先不要申请，将原提示词粘贴到通用应答器。';
   if(persistent){
    $('description').textContent='核对六位配对码并确认保持连接。';
    $('keepIntro').hidden=false;

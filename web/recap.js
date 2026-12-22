@@ -8,7 +8,7 @@ window.LinkRecap=(()=>{
   job?.abort();job=null
  }
  const enabled=()=>{try{return localStorage.getItem(inboxKey('recap:'+active.id))!=='off'}catch{return true}};
- const eligible=m=>m.roomId===active?.id&&!m.locked&&m.text?.trim()&&!/(#(?:join|apply)=|\/connect#|sk-[a-zA-Z0-9_-]{16,})/i.test(m.text);
+ const eligible=m=>m.roomId===active?.id&&!m.locked&&m.text?.trim()&&!/(#(?:join|apply)=|\/(?:connect|desk)#|sk-[a-zA-Z0-9_-]{16,})/i.test(m.text);
  function source(){
   return messages.slice(-80).filter(eligible).slice(-32).map(m=>({id:m.id,user:m.user.id,text:m.text.trim().replace(/\s+/g,' ').slice(0,340)}))
  }

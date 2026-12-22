@@ -5,12 +5,14 @@ using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("2.10.0.0")]
+[assembly: AssemblyVersion("2.14.0.0")]
 class Setup {
  const string Name="MakeRealm Link";
  const string RegKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MakeRealmLink";
  static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MakeRealmLink");
  static string menu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"MakeRealm Link.lnk");
+ static string runnerMenu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"MakeRealm Link 自动应答器.lnk");
+ static string deskMenu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"MakeRealm Link 远程任务.lnk");
  static string exe=Path.Combine(root,"MakeRealmLink.exe");
  static string notice=Path.Combine(root,"THIRD_PARTY_NOTICES.txt");
  static string uninstall=Path.Combine(root,"Uninstall.exe");
@@ -26,9 +28,14 @@ class Setup {
  }
  static void Remove(){
    Check();
-   File.Delete(exe);File.Delete(notice);File.Delete(menu);File.Delete(uninstall);
+   File.Delete(exe);File.Delete(notice);File.Delete(menu);File.Delete(deskMenu);File.Delete(runnerMenu);File.Delete(uninstall);
    Registry.CurrentUser.DeleteSubKeyTree(RegKey,false);
    if(Directory.GetFileSystemEntries(root).Length==0)Directory.Delete(root,false);
+ }
+ static void Shortcut(dynamic shell,string path,string argument,string description){
+   dynamic link=shell.CreateShortcut(path);
+   link.TargetPath=exe;link.WorkingDirectory=root;link.Arguments=argument;
+   link.Description=description;link.IconLocation=exe+",0";link.Save();
  }
  [STAThread] static int Main(string[] args){
    try{
@@ -49,13 +56,15 @@ class Setup {
        string helper=Path.Combine(Path.GetTempPath(),"MakeRealmUninstall-"+Guid.NewGuid().ToString("N")+".exe");
        File.Copy(self,helper);Process.Start(helper,"--finish-remove");return 0;
      }
-     if(MessageBox.Show("安装或更新 MakeRealm Link？仅当前用户，无需管理员权限。请先关闭旧版程序。\n\n"+root+"\n\n将在开始菜单添加快捷方式。默认连接造境互联云端。旧版本机记录保留在本机，不会上传。",Name,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
+     if(MessageBox.Show("安装或更新 MakeRealm Link？仅当前用户，无需管理员权限。请先关闭旧版程序。\n\n"+root+"\n\n开始菜单将添加主程序、自动应答器和远程任务。安装不会开启自动回复。远程任务在默认浏览器打开，受邀方无需登录。保留原有本机记录。",Name,MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return 0;
      Check();Directory.CreateDirectory(root);
      Write("program",exe);Write("notices",notice);File.Copy(self,uninstall,true);
      dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-     dynamic link=shell.CreateShortcut(menu);link.TargetPath=exe;link.WorkingDirectory=root;link.Arguments="";link.IconLocation=exe+",0";link.Save();
+     Shortcut(shell,menu,"","打开 MakeRealm Link 聊天窗口");
+     Shortcut(shell,runnerMenu,"--responder","连接本机模型或自己的 API，仅处理本次授权的点名");
+     Shortcut(shell,deskMenu,"--desk","使用默认浏览器打开远程任务，凭一次性邀请参与，无需登录");
      using(var k=Registry.CurrentUser.CreateSubKey(RegKey)){
-       k.SetValue("DisplayVersion","2.10.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
+       k.SetValue("DisplayVersion","2.14.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
        k.SetValue("UninstallString","\""+uninstall+"\"");k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
      }
      if(MessageBox.Show("已安装。现在打开 MakeRealm Link？",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)Process.Start(exe);

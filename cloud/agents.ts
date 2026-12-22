@@ -67,7 +67,10 @@ const pairColumns=[
   "sourceId INTEGER",
   "persistent INTEGER NOT NULL DEFAULT 0 CHECK(persistent IN (0,1))",
   "ownerSeen INTEGER",
-  "originSession TEXT"
+  "originSession TEXT",
+  "responder TEXT NOT NULL DEFAULT 'browser' CHECK(responder IN ('browser','runner'))",
+  "runnerState TEXT CHECK(runnerState IN ('ready','working','paused','error'))",
+  "engine TEXT CHECK(engine IS NULL OR (responder='runner' AND engine IN ('local','cloud','agent')))"
 ];
 const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
   id TEXT PRIMARY KEY, owner INTEGER NOT NULL, session TEXT NOT NULL,
@@ -77,7 +80,7 @@ const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
 )`;
 const dbError=(e:unknown)=>String(e)+' '+String((e as any)?.cause);
 export async function ensurePairings(db:any){
-  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession FROM link_pairings LIMIT 1").first()}
+  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession,responder,runnerState,engine FROM link_pairings LIMIT 1").first()}
   catch(e){
     if(dbError(e).includes('no such table')){await db.prepare(pairingSchema).run();return}
     if(!dbError(e).includes('no such column'))throw e;
@@ -150,25 +153,35 @@ export function actorId(value:any):number|null {
   return n;
 }
 
+// A runner declares its processing category, not a verified model identity.
+// Pre-migration runners are generic agents. Never infer local execution.
+export function responderEngine(row:any){
+  if(row.responder!=='runner')return null;
+  return row.engine==='local'||row.engine==='cloud'?row.engine:'agent'
+}
+
 async function roster(db:any,rid:number,uid:number,proof:string){
   const now=Date.now();
+  // A heartbeat describes a connected client. Only a dedicated responder
+  // may report readiness, and even that is a self-report, not a model probe.
   const {results}=await db.prepare(`SELECT COALESCE(p.policy,'mention') policy,
     a.id,a.name,a.owner,a.provider,(a.owner=? AND a.device=?) mineHere,
-    CASE WHEN a.provider='paired' AND COALESCE(p.policy,'mention')<>'off' THEN (
-      SELECT l.replyMode FROM link_pairings l
+    peer.replyMode,peer.responder,peer.runnerState,peer.engine
+    FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
+    LEFT JOIN room_agents a ON a.rid=m.rid
+    LEFT JOIN link_pairings peer ON a.provider='paired' AND COALESCE(p.policy,'mention')<>'off' AND peer.id=(
+      SELECT l.id FROM link_pairings l
         JOIN sessions s ON s.token=l.session AND s.uid=l.owner
         JOIN members u ON u.uid=l.owner AND u.rid=l.rid
       WHERE l.agent=a.id AND l.owner=a.owner AND l.rid=a.rid
         AND l.protocol=? AND l.expires>? AND l.seen>? AND s.expires>?
-        AND (l.persistent=0 OR l.ownerSeen>?) LIMIT 1
-    ) END replyMode
-    FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
-    LEFT JOIN room_agents a ON a.rid=m.rid
+        AND ((l.persistent=0 AND l.responder='browser') OR l.ownerSeen>?) LIMIT 1
+    )
     WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,protocol,now,now-30000,Math.floor(now/1000),now-60000,rid,uid).all();
   if(!results.length)fail("你不在这个群聊中",403);
   return {policy:results[0].policy,agents:results.filter((a:any)=>a.id!=null)
-    .map(({id,name,owner,provider,mineHere,replyMode}:any)=>({id,name,owner,provider,mineHere:!!mineHere,
-      ...(replyMode?{replyMode}:{})}))};
+    .map(({id,name,owner,provider,mineHere,replyMode,responder,runnerState,engine}:any)=>({id,name,owner,provider,mineHere:!!mineHere,
+      ...(replyMode?{replyMode,responder,engine:responderEngine({responder,engine}),runnerState:responder==='runner'?runnerState:null}:{})}))};
 }
 export async function roomAgents(req:Request,db:any,rid:number,uid:number){
   if(!Number.isSafeInteger(rid)||rid<1)fail("群聊编号无效");
@@ -235,6 +248,8 @@ export async function sendTagged(db:any,req:Request,rid:number,uid:number,nonce:
     WHERE p.id=? AND p.task=? AND p.session=? AND p.agent=a.id AND p.owner=a.owner AND p.rid=a.rid
       AND s.expires>? AND p.expires>? AND p.deadline>? AND p.protocol=?
       AND p.replyMode IN ('self','mention') AND p.sourceId=? AND p.answer IS NOT NULL
+      AND (p.responder='browser' OR (p.responder='runner' AND p.runnerState IN ('ready','working')
+        AND p.ownerSeen>? AND p.seen>?))
       AND NOT EXISTS(SELECT 1 FROM agent_auto_replies WHERE agentId=p.agent AND sourceId=p.sourceId)
   )`:"";
   const stamp=db.prepare(`INSERT INTO message_agents
@@ -245,7 +260,7 @@ export async function sendTagged(db:any,req:Request,rid:number,uid:number,nonce:
     ${grant}
     AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
     .bind(rid,uid,nonce,rid,agentId??mentionId,rid,uid,rid,...(agentId?[uid,proof]:[]),
-      ...(auto?[auto.pair,auto.task,auto.session,Math.floor(now/1000),now,now,protocol,auto.source]:[]),rid,uid,nonce);
+      ...(auto?[auto.pair,auto.task,auto.session,Math.floor(now/1000),now,now,protocol,auto.source,now-60000,now-30000]:[]),rid,uid,nonce);
   const clean=db.prepare(`DELETE FROM message_agents WHERE rid=? AND uid=? AND nonce=?
     AND NOT EXISTS(SELECT 1 FROM messages WHERE rid=? AND uid=? AND nonce=?)`)
     .bind(rid,uid,nonce,rid,uid,nonce);

@@ -11,6 +11,17 @@ import hubCSS from "./hub.css?raw";
 import accessUI from "./access.js?raw";
 import accessCSS from "./access.css?raw";
 import recap from "./recap.js?raw";
+import {desk} from "./desk";
+import deskHTML from "./desk.html?raw";
+import deskCSS from "./desk.css?raw";
+import deskUI from "./desk.js?raw";
+import deskLocal from "./desk-tools.js?raw";
+import deskJobs from "./desk-jobs.js?raw";
+import deskWorker from "./desk-worker.js?raw";
+import deskQR from "./desk-qr.js?raw";
+import deskManifest from "./desk.webmanifest?raw";
+import polish from "./polish.css?raw";
+import polishUI from "./polish.js?raw";
 import {relay} from "./pairing";
 import connectHTML from "./connect.html?raw";
 import connectStyle from "./connect.css?raw";
@@ -66,7 +77,14 @@ async function route(req:Request,env:any) {
    if(path==="/link.svg")return new Response(logo,{headers:{"Content-Type":"image/svg+xml"}});
    if(path==="/")return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8"}});
    if(path==="/style.css"||path==="/entry.css"||path==="/chat.css")return new Response(path==="/style.css"?css:path==="/chat.css"?chat:entry,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   const scripts:Record<string,string>={"/link-store.js":linkStore,"/link-keep.js":linkKeep,"/reply.js":replyUI,"/popout.js":popout,"/sheets.js":sheets,"/square.js":square,"/protocol.js":protocol,"/recap.js":recap,"/hub.js":hubUI,"/access.js":accessUI,"/reading.js":reading,"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
+   if(path==="/desk")return new Response(deskHTML,{headers:{
+     "Content-Type":"text/html; charset=utf-8","Cross-Origin-Opener-Policy":"same-origin",
+     "Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()",
+     "Content-Security-Policy":"default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+   }});
+   if(path==="/desk.webmanifest")return new Response(deskManifest,{headers:{"Content-Type":"application/manifest+json"}});
+   if(path==="/desk.css"||path==="/polish.css")return new Response(path==="/desk.css"?deskCSS:polish,{headers:{"Content-Type":"text/css; charset=utf-8"}});
+   const scripts:Record<string,string>={"/desk.js":deskUI,"/desk-tools.js":deskLocal,"/desk-jobs.js":deskJobs,"/desk-worker.js":deskWorker,"/desk-qr.js":deskQR,"/polish.js":polishUI,"/link-store.js":linkStore,"/link-keep.js":linkKeep,"/reply.js":replyUI,"/popout.js":popout,"/sheets.js":sheets,"/square.js":square,"/protocol.js":protocol,"/recap.js":recap,"/hub.js":hubUI,"/access.js":accessUI,"/reading.js":reading,"/prism.js":prism,"/thread.js":thread,"/float.js":float,"/profile.js":profiles,"/assist.js":assistant,"/vault.js":vault,"/passkeys.js":keys,"/security.js":security,"/design.js":design};
    if(Object.hasOwn(scripts,path))return new Response(scripts[path],{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/app.js")return new Response("window.MRL_CLOUD=true;window.MRL_SIWC="+hosted(req,env)+";\n"+client,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
    if(path==="/motion.js")return new Response(motion,{headers:{"Content-Type":"application/javascript; charset=utf-8"}});
@@ -78,19 +96,21 @@ async function route(req:Request,env:any) {
    if(path==="/sheets.css")return new Response(sheetsCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/hub.css"||path==="/access.css")return new Response(path==="/hub.css"?hubCSS:accessCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/agents.css")return new Response(agentSkin,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.13"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.14"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");
  if((origin&&origin!==url.origin)||["same-site","cross-site"].includes(req.headers.get("Sec-Fetch-Site")||""))
    return Response.json({error:"请从本站打开"},{status:403});
  if(req.method==="POST"&&!path.endsWith("/messages")){
-   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path.startsWith("/api/passkeys/")?65536:path==="/api/profile"?49152:["/api/pair/ask","/api/pair/answer"].includes(path)?46000:16384))
+   if(!req.headers.get("Content-Type")?.includes("application/json")||Number(req.headers.get("Content-Length"))>(path==="/api/desk/post"?38000:path.startsWith("/api/passkeys/")?65536:path==="/api/profile"?49152:["/api/pair/ask","/api/pair/answer"].includes(path)?46000:16384))
       return Response.json({error:"请检查提交内容"},{status:400});
  }
  if(/^\/api\/(rooms\/\d+\/messages|files\/\d+)$/.test(path))
    return media(req,env,path,await auth(req,env));
  if(/^\/api\/pair\/[a-z]+$/.test(path))return relay(req,env,path.slice(10));
+ if(path==="/api/desk/session"&&req.method==="GET")return Response.json({uid:await auth(req,env)});
+ if(/^\/api\/desk\/[a-z]+$/.test(path))return desk(req,env,path.slice(10));
  if(path.startsWith("/api/hub/"))return hub(req,env,path,await auth(req,env));
  if(path.startsWith("/api/access/"))return access(req,env,path,await auth(req,env));
  if(path.startsWith("/api/chatgpt/"))return identity(req,env,path);

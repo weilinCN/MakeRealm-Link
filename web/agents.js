@@ -47,8 +47,9 @@ window.LinkAgents=(()=>{
     const d=await relay('status',{id:v.id});
     if(!current()||links.get(key)!==v)return;
     if(d.phase==='ended'){keeper.expire(key,v);return}
-    v.expires=d.expires;v.restoring=false;v.accepted=accepted(d);v.online=d.online===true;v.lost=false;
-    if(d.online!==false&&v.accepted)pairedIds.push(key)
+    if(!LinkReply.presence(v,d)){keeper.expire(key,v);return}
+    v.expires=d.expires;v.restoring=false;v.accepted=accepted(d);v.lost=false;
+    if(v.responder!=='runner'&&d.online===true&&v.accepted)pairedIds.push(key)
    }catch{}
   }));
   return {...local,paired:!!pairedIds.length,pairedIds}
@@ -71,10 +72,9 @@ window.LinkAgents=(()=>{
   }
  }
  function pairCaption(caption,v){
-  const online=v.accepted&&v.online&&!v.lost;
-  const state=v.restoring||v.lost?'正在重连':!v.accepted?'等待确认规范 v'+LinkProtocol.version:online?'在线':'等待配对端上线';
-  caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期 · '+state:online?'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟':state);
-  if(v.notice)caption.append(' · '+v.notice)
+  const state=v.restoring||v.lost?'正在重连':!v.accepted?'等待确认规范 v'+LinkProtocol.version:LinkReply.health(v);
+  caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期':'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟')+' · '+state;
+  if(v.notice&&v.notice!==state)caption.append(' · '+v.notice)
  }
  async function center(){
   if(!me)return;
@@ -189,6 +189,8 @@ window.LinkAgents=(()=>{
  }
  function describe(a){
   if(a.replyMode==='self'&&a.owner!==me.id)return '只回应助理主人';
+  if(a.responder==='runner')return LinkReply.health(a);
+  if(a.responder==='browser'&&LinkReply.automatic(a.replyMode))return '连接页在线，需 AI 持续查看';
   return a.replyMode?LinkReply.label(a.replyMode):a.provider==='paired'?'自动回复未就绪':'手动审核'
  }
  function suggest(){
@@ -254,6 +256,7 @@ window.LinkAgents=(()=>{
    const data=await load(),a=data.agents.find(x=>x.id===m.mentionId);
    if(!b.isConnected)return;
    if(data.policy==='off'||!a)return toast('该助理已暂停或已离群');
+   if(a.responder==='runner'||links.get(a.id)?.responder==='runner')return toast(describe(a)+' · 通用应答器只处理新点名');
    if(!a.mineHere)return toast(a.owner===me.id?'请在绑定的设备上处理':a.replyMode?LinkReply.label(a.replyMode)+' · 由 '+who(a)+' 管理':'由 '+who(a)+' 管理，暂未确认自动回复状态');
    Assist.open(a.id,m.text,null,{replyTo:m})
   },'','agentCallout');
@@ -278,7 +281,7 @@ window.LinkAgents=(()=>{
   const stop=action('断开连接',async()=>{
    await keeper.disconnect(agent,link);finish()
   },'pairDisconnect','agentText');
-  let done=false;
+  let done=false,checking=0;
   function finish(){
    if(done)return;
    done=true;
@@ -293,14 +296,21 @@ window.LinkAgents=(()=>{
     const d=await relay('status',{id});
     if(!alive()||done||links.get(agent)!==link)return;
     if(d.phase==='ended')return finish();
-    if(!accepted(d)||d.replyMode!==link.replyMode||!!d.persistent!==link.persistent){
+    if(!LinkReply.presence(link,d)||!accepted(d)||d.replyMode!==link.replyMode||!!d.persistent!==link.persistent){
      line.textContent=d.version===LinkProtocol.version?'已核对配对码。对方接受规范前，无法提问或返回草稿。':'双方版本不同，请更新后重新配对。';
      continue
     }
     link.expires=d.expires;link.accepted=true;link.online=d.online===true;
     const ready=el('div','','agentHero');
-    ready.append(el('span','规范 v'+d.version+' 已接受','agentStage'),el('strong',displayName+' 已连接'),note((link.persistent?'已在此设备保存长期连接。':'')+LinkReply.label(link.replyMode)+'。'+(LinkReply.automatic(link.replyMode)?'请保持双方页面打开。下面的手动提问仍只返回草稿。':'你可以选择问题并审核草稿。')));
-    box.replaceChildren(ready,button('开始提问',()=>Assist.open(null,'',agent),'pairAsk','primary'),button('查看我的助理',center));
+    const runner=link.responder==='runner';
+    if(runner&&d.runnerState==='paused'&&checking++<4){
+     line.textContent='规范已接受，正在等待应答器就绪。可在「我的助理」查看状态。';continue
+    }
+    const help=runner?LinkReply.health(link)+'。请保持当前 Link 和应答器运行。':LinkReply.automatic(link.replyMode)?'连接页在线，仍需 AI 主动处理问题。手动提问只返回草稿。':'你可以选择问题并审核草稿。';
+    ready.append(el('span','规范 v'+d.version+' 已接受','agentStage'),el('strong',displayName+' 已连接'),note((link.persistent?'已在此设备保存长期连接。':'')+LinkReply.label(link.replyMode)+'。'+help));
+    const launch=runner?button('回群 @ '+displayName,()=>mention({...link,id:agent,owner:me.id,name:displayName}),'pairMention','primary'):button('开始提问',()=>Assist.open(null,'',agent),'pairAsk','primary');
+    if(runner&&!['ready','working'].includes(d.runnerState))launch.hidden=true;
+    box.replaceChildren(ready,launch,button('查看我的助理',center));
     dlg.scrollTop=0;return
    }catch{line.textContent='正在重新检查确认状态。当前不能提问。'}
   }
@@ -351,16 +361,23 @@ window.LinkAgents=(()=>{
    headline.append(stage,statusLine,clock);
    const fallback=el('textarea');fallback.id='pairPrompt';fallback.readOnly=true;fallback.hidden=true;fallback.rows=4;
    fallback.setAttribute('aria-label','仅提供给信任的 AI 的配对提示词');fallback.value=prompt;
-   const copy=action('复制完整提示词',async()=>{
-    try{await navigator.clipboard.writeText(prompt);copy.textContent='已复制 · 再次复制'}
-    catch{fallback.hidden=false;fallback.focus();fallback.select();toast('请复制已选中的提示词')}
-   },'pairCopy');
+   async function copyInvite(){
+    try{await navigator.clipboard.writeText(prompt);copy.textContent='已复制 · 再次复制';return true}
+    catch{fallback.hidden=false;fallback.focus();fallback.select();toast('请复制已选中的提示词');return false}
+   }
+   const copy=action('复制完整提示词',copyInvite,'pairCopy');
    const nameField=field('群内名称','pairedName','为助理取个名字',existing?.name||'我的 AI');
    const name=nameField.querySelector('input');name.maxLength=32;name.readOnly=!!existing;
    const digits=field('输入 AI 回报的六位配对码','pairCode','000000');
    const code=digits.querySelector('input');code.inputMode='numeric';code.autocomplete='off';code.maxLength=6;
    const step=el('div','','agentVerify');step.hidden=true;
-   const intro=note('将整段提示词粘贴给能操作浏览器的 AI。内含一次性链接，请勿转发或粘贴到群里。');
+   const intro=note(automatic?'将整段提示词粘贴到通用应答器，或交给能持续操作浏览器的 AI。只选一种，切勿转发或发到群里。':'将整段提示词粘贴给能操作浏览器的 AI。内含一次性链接，请勿转发或粘贴到群里。');
+   const option=el('div','','rpTransport');
+   if(automatic){
+    option.append(el('b','通用应答器'),note('可选本机模型或自己的 API，不依赖 AI 聊天窗口。'),LinkReply.jump(copyInvite))
+   }else option.hidden=true;
+   let responder='browser',engine=null;
+   const channel=note('');channel.id='pairEngine';channel.hidden=true;
    const safety=note(LinkReply.label(replyMode)+(lengthHint?' · '+lengthHint:'')+(persistent?' · 长期连接。授权后，断网或刷新可在原浏览器恢复。':' · 临时 30 分钟。刷新后需重新配对。'));
    const confirmLink=action('确认连接',async()=>{
     const typed=code.value.trim(),displayName=name.value.trim();
@@ -377,10 +394,10 @@ window.LinkAgents=(()=>{
      const agent=joined.joinedId;
      if(!before.agents.some(a=>a.id===agent))added=agent;
      if(!alive())return;
-     const result=await relay('approve',{id,agent,code:typed,replyMode,persistent});
-     if(!result.ok||result.replyMode!==replyMode||!!result.persistent!==persistent)throw Error('申请已失效，请重新连接');
+     const result=await relay('approve',{id,agent,code:typed,replyMode,persistent,responder,engine});
+     if(!result.ok||(result.responder||'browser')!==responder||(result.engine??null)!==engine||result.replyMode!==replyMode||!!result.persistent!==persistent)throw Error('申请已失效，请重新连接');
      if(!alive())return;
-     const link={id,room:rid,secret,session,replyMode,lengthHint,persistent,name:displayName,expires:result.expires,accepted:false};
+     const link={id,room:rid,secret,session,replyMode,lengthHint,persistent,responder,engine,name:displayName,expires:result.expires,accepted:false};
      if(persistent)try{await keeper.save(agent,link)}
      catch{
       await relay('cancel',{id}).catch(()=>{});
@@ -390,6 +407,7 @@ window.LinkAgents=(()=>{
      if(session!==agentSession)return;
      completed=true;
      links.set(agent,link);
+     if(responder==='runner'&&!persistent)keeper.wake();
      if(!persistent)setTimeout(()=>{if(links.get(agent)?.id===id)links.delete(agent)},1800000);
      $('#toast').hidden=true;
      fallback.value='';name.value='';code.value='';
@@ -402,7 +420,7 @@ window.LinkAgents=(()=>{
    },'pairApprove');
    if(persistent)confirmLink.textContent=automatic?'确认长期连接并允许自动回复':'确认长期连接';
    else if(automatic)confirmLink.textContent='确认连接并允许自动回复';
-   step.append(digits,nameField,note((persistent?'长期连接 · ':'临时连接 · ')+LinkReply.label(replyMode)+(active.keyId&&LinkReply.automatic(replyMode)?' · 仅解密本次点名文字交给配对 AI。':'')),confirmLink);
+   step.append(channel,digits,nameField,note((persistent?'长期连接 · ':'临时连接 · ')+LinkReply.label(replyMode)+(active.keyId&&LinkReply.automatic(replyMode)?' · 仅解密本次点名文字交给配对 AI。':'')),confirmLink);
    const goBack=button('取消并返回',()=>{if(approving)return;cancel();center()},'pairCancel','agentText');
    const adjust=action('修改设置',async()=>{
     if(!alive()||expected||approving||ended)return;
@@ -414,7 +432,7 @@ window.LinkAgents=(()=>{
     }finally{if(alive())copy.disabled=false}
    },'pairEdit','agentText');
    const controls=el('div','','rpInviteActions');controls.append(adjust,goBack);
-   box.replaceChildren(headline,intro,copy,fallback,step,safety,controls);
+   box.replaceChildren(headline,intro,copy,fallback,option,step,safety,controls);
    let expected='',failures=0;
    while(alive()&&!completed&&!ended){
     const left=Math.ceil((expires-Date.now())/1000);
@@ -428,12 +446,23 @@ window.LinkAgents=(()=>{
      if(!alive()||completed||ended||approving||adjust.disabled)continue;
      if(d.phase==='ended')break;
      if(d.phase==='waiting'&&!expected){
+      responder=d.responder||'browser';
+      if(!['browser','runner'].includes(responder)||responder==='runner'&&!automatic)break;
+      option.hidden=true;
+      if(responder==='runner'){
+       digits.firstChild.textContent='输入应答器显示的六位配对码';
+       engine=d.engine||'agent';
+       if(!['local','cloud','agent'].includes(engine))break;
+       channel.textContent='接入端声明使用'+LinkReply.engineName(engine)+'。'+(engine==='local'?'提问将在接入端设备上处理。':engine==='cloud'?'点名文字会交给对方选用的云端服务。':'请先向对方确认提问的处理和保存方式。');
+       channel.hidden=false;
+       safety.textContent='Link 无法独立验证接入端的声明。请只批准你信任的应答器。'
+      }
       expected=d.code;step.hidden=false;adjust.hidden=copy.hidden=intro.hidden=fallback.hidden=true;fallback.value='';
-      stage.textContent='02  /  03   ·   核对身份';statusLine.textContent='已收到连接申请';code.focus()
+      stage.textContent='02  /  03   ·   核对身份';statusLine.textContent=responder==='runner'?'通用应答器请求接入':'网页连接台请求接入';code.focus()
      }
     }catch{failures++}
    }
-   if(!completed&&!approving&&alive()&&!ended)box.replaceChildren(note('本次申请已过期或被撤销。'),button('重新配对',()=>pair(existing)))
+   if(!completed&&!approving&&alive()&&!ended)box.replaceChildren(note('本次申请已过期或被撤销。'),button('重新配对',()=>pair(existing,{replyMode,lengthHint,persistent})))
   }catch(e){if(alive())box.replaceChildren(note(e.message),button('返回',center))}
   finally{cancel()}
  }
@@ -473,6 +502,7 @@ window.LinkAgents=(()=>{
  }
  async function invoke(a,prompt,roomId,activeHere){
   if(!activeHere())return '';
+  if(LinkProtocol.hasInvitation(prompt))throw Error('请先移除一次性配对链接。');
   if(prompt.length>8000)throw Error('提示词与材料合计最多 8000 个字符。');
   if(a.provider!=='paired'){
    if(!bridge())throw Error('请在助理所属的桌面设备上起草');
@@ -480,6 +510,7 @@ window.LinkAgents=(()=>{
   }
   const link=links.get(a.id);
   if(!link||link.room!==roomId||link.session!==agentSession||(!link.persistent&&link.expires<=Date.now()))throw Error('请重新连接');
+  if(link.responder==='runner')throw Error('通用应答器只接受群内点名。');
   const latest=await relay('status',{id:link.id});
   if(!activeHere()||links.get(a.id)!==link)return '';
   if(latest.phase==='ended'){keeper.expire(a.id,link);throw Error('配对已结束，请重新连接')}

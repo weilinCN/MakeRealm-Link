@@ -374,7 +374,7 @@ def check_public(*values):
     # Catch common accidental pastes, not a guarantee against disclosure.
     for raw in values:
         text = unquote(unquote(unicodedata.normalize('NFKC', raw))).replace('\u200c', '').replace('\u200d', '')
-        if (re.search(r'#join=|/connect[#?]|MRL1\.[\w-]{30}|sk-[\w-]{16}',
+        if (re.search(r'#(?:join|apply)=|/(?:desk|connect)[#?]|MRL1\.[\w-]{30}|sk-[\w-]{16}',
                       ''.join(text.split()), re.I | re.ASCII) or
                 re.search(r'(?<![a-z0-9_-])(?:[a-f0-9]{16}|[a-f0-9]{24}|[a-f0-9]{64}|[a-z0-9_-]{43}|'
                           r'[a-f0-9]{5}(?:-[a-f0-9]{5}){7})(?![a-z0-9_-])', text, re.I | re.ASCII)):
@@ -973,6 +973,8 @@ class Chat:
                 raise Problem('消息编号无效')
             if (not text and not meta) or len(text) > 8000:
                 raise Problem('请输入消息或选择附件，文字最多 8000 字')
+            if re.search(r'/(?:desk|connect)#[a-f0-9]{64}\.[a-f0-9]{64}', text, re.I | re.ASCII):
+                raise Problem('请移除含有密钥的私有邀请，只把它交给受信任的接收方。')
             reply = number(d['replyId']) if d.get('replyId') else None
             if reply and not self.sql('SELECT 1 FROM messages WHERE rid=? AND id=?', (rid, reply)).fetchone():
                 raise Problem('引用消息不存在')

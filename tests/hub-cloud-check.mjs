@@ -62,7 +62,7 @@ const first=(await call(a,'rooms',{name:'Studio'})).rooms[0];
 await call(b,'join',{invite:first.invite});
 
 const projects='hub/projects',posts='hub/posts',roster='rooms/1/agents';
-const post={op:'publish',title:'开场',body:'第一句对白',nonce:'demo1',confirm:true};
+const post={op:'publish',title:'开场',body:'介绍 https://example.test/desk 与 https://example.test/connect',nonce:'demo1',confirm:true};
 const p={op:'save',name:'分镜计划',description:'私密内容',color:2,rooms:[1],archived:false};
 await call({},posts,undefined,401);
 await call({},projects,p,401);
@@ -83,8 +83,11 @@ await call(b,posts,{...post,confirm:false},403);
 await call(b,posts,{...post,confirm:'yes'},403);
 for(const body of ['x'.repeat(2001),'https://example.test/#join='+first.invite,first.invite,
    'https://example.test/connect#'+'a'.repeat(64)+'.'+'b'.repeat(64),'abc %23join%3Dprivate',
+   'https://example.test/desk#'+'a'.repeat(64)+'.'+'b'.repeat(64)+'.helper',
+   '#apply=private','%2523apply%253Dtest','/connect?test','/desk?test','%2Fdesk%23private','/de\u200dsk #test',
    'sk-proj-'+ 'L'.repeat(48),'MRL1.'+'b'.repeat(60),'\u202e','\u200d'])
   await call(b,posts,{...post,body},400);
+await call(b,posts,{...post,title:'/desk#private'},400);
 await call(b,posts,{...post,title:'',body:'ok'},400);
 await call(b,posts,{...post,agentId:source},400);
 await call(b2,posts,signed,403);

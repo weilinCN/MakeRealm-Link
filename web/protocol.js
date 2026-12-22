@@ -19,5 +19,8 @@ window.LinkProtocol=(()=>{
   const rules=heading+'\n'+short;
   return body===rules||body.startsWith(rules+'\n\n')?body:rules+(body?'\n\n'+body:'')
  }
- return Object.freeze({version,title,text,prefix,sections:()=>clauses.map(row=>[...row])})
+ function hasInvitation(text){
+  return /\/(?:connect|desk)#[a-f0-9]{64}\.[a-f0-9]{64}/i.test(String(text))
+ }
+ return Object.freeze({version,title,text,prefix,hasInvitation,sections:()=>clauses.map(row=>[...row])})
 })();

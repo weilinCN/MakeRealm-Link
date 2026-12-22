@@ -4,6 +4,7 @@ import os
 app = Path(SPECPATH).parent
 datas = [(str(app/f), ".") for f in ("Link.ico","THIRD_PARTY_NOTICES.txt")]
 datas.append((str(app/"web"),"web"))
+datas.append((str(app/"runner"),"runner"))
 bins = []
 hidden = ["server","webview.platforms.winforms","webview.platforms.edgechromium"]
 for mod in ["clr_loader","pythonnet"]:
@@ -19,4 +20,5 @@ def allow(entry):
 a.binaries=[t for t in a.binaries if allow(t)]
 a.datas=[t for t in a.datas if allow(t)]
 pyz=PYZ(a.pure)
-exe=EXE(pyz,a.scripts,a.binaries,a.datas,[],name="MakeRealmLink",debug=False,strip=False,upx=False,console=False,icon=str(app/"Link.ico"))
+exe=EXE(pyz,a.scripts,a.binaries,a.datas,[],name="MakeRealmLink",debug=False,strip=False,upx=False,console=False,
+        icon=str(app/"Link.ico"),version=str(app/"build"/"version.txt"))

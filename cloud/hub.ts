@@ -63,7 +63,7 @@ export function checkPublic(values:string[]){
     let s=raw.normalize("NFKC");
     for(let i=0;i<2;i++)s=s.replace(/%([a-f0-9]{2})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)));
     s=s.replace(/[\u200c\u200d]/g,"");
-    if(/(?:#join=|\/connect[#?]|MRL1\.[\w-]{30}|sk-[\w-]{16})/i.test(s.replace(/\s/g,""))||
+    if(/(?:#(?:join|apply)=|\/(?:desk|connect)[#?]|MRL1\.[\w-]{30}|sk-[\w-]{16})/i.test(s.replace(/\s/g,""))||
        /(?<![a-z0-9_-])(?:[a-f0-9]{16}|[a-f0-9]{24}|[a-f0-9]{64}|[a-z0-9_-]{43}|[a-f0-9]{5}(?:-[a-f0-9]{5}){7})(?![a-z0-9_-])/i.test(s))
       fail("请移除邀请、配对链接或疑似密钥，检查署名和正文后再发布")
   }

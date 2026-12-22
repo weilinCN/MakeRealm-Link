@@ -1,4 +1,10 @@
-# MakeRealm Link cloud 2.13
+# MakeRealm Link cloud 2.14
+
+Ship all assets and Worker files together. The chat shell loads `polish.js` and `polish.css`. The standalone, same-origin /desk site uses `desk.ts` and the complete `desk*` asset set. Its invitations, user confirmation, short-lived encrypted task queue and consent are independent of chat. It has no screen streaming, input control, shell or arbitrary file access.
+
+The responder is a separate, opt-in client. The Worker maintains a fixed responder category and processing type per pairing and checks both confirmations. Existing browser pairings retain browser status. Readiness is self-reported by the responder process. This is distinct from a model probe and from the owner posting an answer. Owner and guest must remain online. The original owner session routes only eligible new mentions and posts the encrypted reply once. A paused or failed runner loses its pending task. Its next ready heartbeat skips eligible mentions received while paused. The Worker adds the pairing columns and temporary desk tables on demand. Desktop and CLI responders are bound to the official Link site. See [responder setup](../RESPONDER.md).
+
+Run `node tests/agents-cloud-check.mjs`, `node tests/desk-cloud-check.mjs` and `node tests/desk-tools-check.mjs`. On a clean local Worker use `tests/responder-ui.py`, `tests/desk-ui.py` and `tests/surface-ui.py` with Playwright and Edge. The responder test uses a stub by default. `MRL_QA_OLLAMA` selects an installed local model explicitly. Use a temporary database and synthetic profiles only.
 
 Version 2.13 adds browser-bound persistent pairing. Deploy the Worker together with all web assets, including `link-store.js` and `link-keep.js`. The keep switch defaults on for new prompts. Automatic replies default off. A missing duration flag is a temporary grant. Existing clients keep the 30-minute limit. Invitations last five minutes and the visitor must explicitly accept the proposed duration and scope. Questions still expire after 90 seconds.
 
