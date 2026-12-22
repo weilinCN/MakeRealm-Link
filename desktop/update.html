@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none';frame-ancestors 'none'">
-<title>MakeRealm Link · 软件更新</title>
+<title>MakeRealm Link · 桌面设置</title>
 <style>
 :root{color-scheme:light;--fg:#1b2a45;--soft:#51627f;--line:#2b405115;--bg:#f7f9fd;--tint:#edf2fc;--panel:#ffffff91;--accent:#263c5f;--on:#fff;--hi:#3266ac;--edge:#ffffffd9;--shade:#436cb51d;--logo1:#fffdfc;--logo2:#e7efff;--error:#9c3948}
 :root[data-tone=dark]{color-scheme:dark;--fg:#eff3fc;--soft:#b3c0d9;--line:#c5d6ff26;--bg:#141a28;--tint:#212b42;--panel:#262f4373;--accent:#d7e8ff;--on:#142541;--hi:#99c9ff;--edge:#cee1ff24;--shade:#0004;--logo1:#37415b;--logo2:#27334d;--error:#ffadba}
@@ -33,19 +33,52 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px;fl
 button{position:relative;background:var(--accent);color:var(--on);border:0;cursor:pointer;font:inherit;font-weight:560;padding:10px 19px;border-radius:22px;transition:filter .16s,transform .16s}
 button:hover{filter:brightness(1.11)}button:active{transform:scale(.975)}button:disabled{opacity:.53;pointer-events:none}
 button:focus-visible{outline:2px solid var(--hi);outline-offset:3px}
-#auto{display:flex;align-items:center;gap:8px;padding:8px 0;font-weight:400;font-size:12px;color:var(--soft);background:transparent}
-#auto i{position:relative;width:31px;height:18px;border-radius:15px;background:#8895ac88;transition:background .2s}
-#auto i:before{content:'';position:absolute;width:14px;height:14px;top:2px;left:2px;background:#fff;box-shadow:0 1px 3px #15294a41;border-radius:100%;transition:transform .2s}
-#auto[aria-checked=true] i{background:#437ac2}#auto[aria-checked=true] i:before{transform:translateX(13px)}
+[role=switch]{display:flex;align-items:center;gap:8px;padding:8px 0;font-weight:400;font-size:12px;color:var(--soft);background:transparent}
+[role=switch] i{position:relative;width:31px;height:18px;border-radius:15px;background:#8895ac88;transition:background .2s}
+[role=switch] i:before{content:'';position:absolute;width:14px;height:14px;top:2px;left:2px;background:#fff;box-shadow:0 1px 3px #15294a41;border-radius:100%;transition:transform .2s}
+[role=switch][aria-checked=true] i{background:#437ac2}[role=switch][aria-checked=true] i:before{transform:translateX(13px)}
 .actions{display:flex;align-items:center;gap:4px;margin-left:auto}
 #later{background:none;color:var(--soft);padding-inline:10px;font-size:13px;font-weight:400}
+nav{position:relative;display:flex;align-self:center;border-radius:16px;background:var(--line);padding:3px;margin-bottom:15px}
+nav button{border-radius:15px;padding:5px 20px;background:transparent;color:var(--soft);font-size:13px;font-weight:450}
+nav button[aria-pressed=true]{color:var(--fg);font-weight:600}
+nav:before{content:'';position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:14px;background:var(--logo1);box-shadow:0 2px 7px var(--shade),inset 0 1px var(--edge);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+[data-page=startup] nav:before{transform:translateX(100%)}
+body:not([data-page]) main{visibility:hidden}
+#updates,#startup{display:flex;flex:1;flex-direction:column;animation:appear .24s ease}
+@keyframes appear{from{opacity:.25;transform:translateY(3px)}}
+#startup{justify-content:center;gap:16px}
+#login{width:100%;text-align:left;justify-content:space-between;position:relative;isolation:isolate}
+#login:before{content:'';position:absolute;z-index:-1;inset:-5px 13% 8px 0;filter:blur(22px);background:linear-gradient(115deg,#ffbaa84a,#ccbcff52,#88cfff5c,#95edd656)}
+#login b{display:block;font-size:19px;letter-spacing:-.3px;color:var(--fg);margin-bottom:3px}
+#login i{flex:none}
+#startup fieldset{border:none;margin:0;padding:0;min-width:0}
+legend{padding:0;margin-bottom:8px;font-size:12px;color:var(--soft)}
+.choices{border-radius:20px;background:var(--panel);box-shadow:inset 0 1px var(--edge),0 0 0 1px var(--line);overflow:hidden}
+label{display:flex;align-items:center;gap:14px;padding:13px 16px;cursor:pointer;transition:background .2s}
+label+label{border-top:1px solid var(--line)}
+label:hover{background:var(--tint)}
+label:has(:checked){background:color-mix(in srgb,var(--hi) 8%,transparent)}
+label:has(:checked) svg{color:var(--hi)}
+label svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;flex:none;width:24px;color:var(--soft)}
+label span{flex:1;font-weight:580}
+label small{display:block;color:var(--soft);font-weight:400;font-size:12px;margin-top:1px}
+input{width:17px;height:17px;margin:0;accent-color:var(--hi);cursor:pointer}
+fieldset:disabled{opacity:.68}
+fieldset:disabled label,fieldset:disabled input{cursor:default}
+aside{font-size:12px;color:var(--soft);line-height:1.6}
+#loginError{color:var(--error);overflow-wrap:anywhere}
+#loginError:not(:empty){margin-bottom:6px}
 [hidden]{display:none!important}
-@media(max-height:440px){main{padding:9px 24px 14px}.mark{width:55px;height:55px;border-radius:18px;margin-bottom:10px}.mark svg{width:34px}header{padding-bottom:12px}section{padding:11px 0}footer{padding-top:11px}}
+@media(max-height:440px){nav{margin-bottom:7px}#startup{gap:9px}label{padding-block:8px}#login{padding-block:4px}main{padding:9px 24px 14px}.mark{width:55px;height:55px;border-radius:18px;margin-bottom:10px}.mark svg{width:34px}header{padding-bottom:12px}section{padding:11px 0}footer{padding-top:11px}}
 @media(max-width:415px){main{padding-inline:19px}button{padding-inline:15px}}
+@media(max-height:390px){main{padding-block:6px 9px}header{padding:0 0 6px}.mark{width:46px;height:46px;margin-bottom:6px}#startup{gap:5px}label{padding-block:6px}footer{padding-top:6px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
 <body>
 <main>
+<nav aria-label="桌面设置"><button id="updateTab" aria-controls="updates">软件更新</button><button id="startupTab" aria-controls="startup">启动设置</button></nav>
+<div id="updates">
 <header aria-live="polite">
 <div class="mark"><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M0 32 14 7H19L23.7 15.5 30 4H35L48 32H41L32.3 13 21.9 32H14.9L20.2 22 16.5 15.2 7 32Z"/></svg></div>
 <h1 id="title">正在检查更新</h1><p id="version">MakeRealm Link · Windows</p>
@@ -55,6 +88,17 @@ button:focus-visible{outline:2px solid var(--hi);outline-offset:3px}
 <button id="auto" role="switch" aria-checked="false" title="只在打开程序时查询版本，不会自动安装"><i></i>启动时检查更新</button>
 <div class="actions"><button id="later" hidden>稍后</button><button id="action" disabled>检查更新</button></div>
 </footer>
+</div>
+<div id="startup" hidden>
+<button id="login" role="switch" aria-checked="false" disabled><span><b>开机自启动</b>登录 Windows 时自动打开 MakeRealm Link</span><i></i></button>
+<fieldset id="modes" disabled><legend>自启动时的显示方式</legend>
+<div class="choices">
+<label><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 14h20m-5 3h1"/></svg><span>后台运行<small>只显示托盘图标，保持桌面清爽</small></span><input type="radio" name="mode" value="tray"></label>
+<label><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><circle cx="16" cy="12" r="2"/></svg><span>显示浮窗<small>以小巧的胶囊停靠在桌面一角</small></span><input type="radio" name="mode" value="float"></label>
+<label><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M9 9v11"/></svg><span>打开主窗口<small>直接进入完整的聊天界面</small></span><input type="radio" name="mode" value="main"></label>
+</div></fieldset>
+<aside><p id="loginError" role="status"></p>仅影响这台电脑的 Windows 登录。手动打开仍显示主窗口，AI 自动通信保持原有设置。</aside>
+</div>
 </main>
 <script>
 'use strict';
@@ -74,6 +118,19 @@ const states={
 let cmd='';
 function render(s){
  const [title,button,action]=states[s.phase]||states.error;
+ const startup=s.page==='startup';
+ document.body.dataset.page=s.page;
+ byId('updateTab').setAttribute('aria-pressed',String(!startup));
+ byId('startupTab').setAttribute('aria-pressed',String(startup));
+ byId('updates').hidden=startup;
+ byId('startup').hidden=!startup;
+ if(startup){
+   const login=s.login;
+   byId('login').disabled=byId('modes').disabled=!login?.available||s.phase==='verifying';
+   byId('login').setAttribute('aria-checked',String(!!login?.enabled));
+   for(const el of document.querySelectorAll('input[name=mode]'))el.checked=el.value===login?.mode;
+   byId('loginError').textContent=login?.error||'';
+ }
  document.documentElement.dataset.tone=s.dark?'dark':'light';
  document.body.dataset.phase=s.phase;
  byId('title').textContent=title;
@@ -96,6 +153,13 @@ function render(s){
  byId('meter').style.width=Math.min(100,Math.max(0,s.progress||0))+'%';
 }
 const send=cmd=>window.chrome.webview.postMessage(cmd);
+byId('startupTab').onclick=()=>send('startup');
+byId('updateTab').onclick=()=>send('updates');
+byId('login').onclick=()=>{
+ byId('login').disabled=true;
+ send(byId('login').getAttribute('aria-checked')==='true'?'login-off':'login-on');
+};
+byId('modes').onchange=e=>{if(e.target.checked)send(e.target.value)};
 byId('auto').onclick=()=>send('toggle');
 byId('later').onclick=()=>send('later');
 byId('action').onclick=()=>{if(cmd){byId('action').disabled=true;send(cmd)}};

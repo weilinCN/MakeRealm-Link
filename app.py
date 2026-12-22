@@ -354,7 +354,9 @@ def _chat_page(url, home):
 
 
 class Desktop:
-    def __init__(self, home, instance=None):
+    def __init__(self, home, instance=None, login_mode=None):
+        self._login_mode = login_mode
+        self._login_timer = None
         self._instance = instance
         self._tray = self._frame = self._updates = None
         self.home = home
@@ -370,12 +372,40 @@ class Desktop:
         form.webview.NavigationStarting += self._navigating
         form.webview.NavigationCompleted += self._loaded
         if self._instance:
-            self._tray = TrayHost(form, self._instance, self._restore_from_tray, self._show_updates)
+            self._tray = TrayHost(form, self._instance, self._restore_from_tray, self._show_updates, self._show_startup)
         self._frame = window_frame.install(form, self._caption, background=self._tray is not None)
         if self._tray:
             from desktop_updates import Updates
             self._updates = Updates(HOME, form, self._frame, self._tray, startup=self.home == CLOUD)
             self._updates.bind()
+            if self._login_mode in ('tray','float'):
+                from System.Windows.Forms import Timer
+                self._login_timer = Timer()
+                self._login_timer.Interval = 1200
+                self._login_timer.Tick += self._check_login
+                form.FormClosed += self._end_login
+                self._login_timer.Start()
+
+    def _check_login(self, *_):
+        # A missing notification area must never strand a hidden client.
+        if not self._tray._can_hide():
+            self._end_login()
+            self._tray.show()
+        elif self._login_timer.Interval == 1200 and self._login_mode in ('float','pending'):
+            self._login_timer.Interval = 20000
+        else:
+            self._end_login()
+
+    def _end_login(self, *_):
+        self._login_mode = None
+        if self._login_timer:
+            self._login_timer.Stop()
+            self._login_timer.Dispose()
+            self._login_timer = None
+
+    def _show_startup(self):
+        if self._updates:
+            self._updates.show_startup()
 
     def _show_updates(self):
         if self._updates:
@@ -395,6 +425,7 @@ class Desktop:
             self._frame.Page(False, False, 0)
 
     def _restore_from_tray(self):
+        self._end_login()
         if self._floating and self._floating.saved:
             self._floating.restore()
         self._caption('restore')
@@ -440,6 +471,12 @@ class Desktop:
         def update():
             if self._trusted_view():
                 self._frame.Page(dark, ready, count if ready else 0)
+                if ready and self._login_mode == 'float':
+                    if window.native.Visible:
+                        self._end_login()
+                    else:
+                        self._login_mode = 'pending'
+                        self._caption('float')
                 if self._updates and self._updates.sheet:
                     self._updates.sheet.render(self._updates.model())
         window.native.BeginInvoke(Action(update))
@@ -523,7 +560,11 @@ class Desktop:
                         return
                     if self._floating is None:
                         self._floating = _FloatingWindow(form, self)
-                    self._floating.apply(state, corner, pin, size, glide)
+                    startup = self._login_mode == 'pending' and state == 'mini' and not form.Visible
+                    self._floating.apply(state, corner, pin, size, glide and not startup)
+                    if startup:
+                        self._end_login()
+                        form.Show()
                     result.update(ok=True, state=state)
                 except Exception:
                     if self._floating is not None:
@@ -749,29 +790,36 @@ def main(check=False, float_test=False):
         alert('无法打开默认浏览器。请在浏览器中打开临时协助页面。\n\n' + DESK)
         return 4
     HOME.mkdir(parents=True, exist_ok=True)
+    login_mode = None
+    if sys.argv[1:] == ['--login-start']:
+        from startup_pref import read
+        pref = read(HOME)
+        if not pref['enabled']:
+            return 0
+        login_mode = pref['mode']
     instance = None
     if not check:
         try:
-            instance = ChatInstance(HOME)
+            instance = ChatInstance(HOME, wake=login_mode is None)
         except OSError:
             alert('无法访问本机窗口。请稍后重新打开 MakeRealm Link。')
             return 1
         if not instance.primary:
             return 0
     try:
-        return _chat_main(check, float_test, instance)
+        return _chat_main(check, float_test, instance, login_mode)
     finally:
         if instance:
             instance.close()
 
 
-def _chat_main(check, float_test, instance):
+def _chat_main(check, float_test, instance, login_mode=None):
     global window
     try:
         home = address((HOME/'endpoint.txt').read_text(encoding='utf8'))
     except (OSError, ValueError):
         home = CLOUD
-    if check or ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000:
+    if check or (not login_mode and ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000):
         home = LOCAL
     if '--cloud-test' in sys.argv:
         home = CLOUD
@@ -789,8 +837,8 @@ def _chat_main(check, float_test, instance):
         home = mock[0]
     webview.settings['ALLOW_DOWNLOADS'] = True
     window_frame.dpi_aware()
-    bridge = Desktop(home, instance)
-    window = webview.create_window(TITLE, home, js_api=bridge, hidden=check, focus=not float_test,
+    bridge = Desktop(home, instance, login_mode)
+    window = webview.create_window(TITLE, home, js_api=bridge, hidden=check or login_mode in ('tray','float'), focus=not float_test,
                                    width=1050, height=750,
                                    min_size=(380,520), shadow=False, background_color='#f5f5f7')
     window.events.before_show += bridge._bind_bridge

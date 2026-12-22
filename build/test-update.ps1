@@ -115,6 +115,8 @@ class TestKey : IDisposable {
         if(Fault!="interactive")throw new Exception("Unexpected registration");
         return this;
     }
+    public void DeleteValue(string key,bool missing) { if(key!="MakeRealmLink")throw new Exception("Wrong startup key"); }
+    public RegistryValueKind GetValueKind(string key) {return RegistryValueKind.String;}
     public void DeleteSubKey(string key, bool missing) {
         if(Fault!="interactive")throw new Exception("Unexpected removal");
         File.Delete(Reg);
@@ -132,6 +134,7 @@ class TestKey : IDisposable {
     public void Save(){File.WriteAllLines(link,new[]{TargetPath,Arguments});}
     public object GetValue(string key, object unused, RegistryValueOptions opts) {
         switch(key){
+        case "MakeRealmLink": return "\""+Path.Combine(Folder,"MakeRealmLink.exe")+"\" --login-start";
         case "DisplayName": return "MakeRealm Link";
         case "DisplayIcon": return Path.Combine(Folder,"MakeRealmLink.exe");
         case "UninstallString": return "\""+Path.Combine(Folder,"Uninstall.exe")+"\"";

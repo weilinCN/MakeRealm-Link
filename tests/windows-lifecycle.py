@@ -195,6 +195,16 @@ def test():
         time.sleep(.85)
         form,frame,tray = w.native,bridge._frame,bridge._tray
         assert ui(lambda:tray._tray.Visible and frame.BarHeight==form.webview.Top)
+        if login == 'float':
+            active('mini')
+            assert ui(lambda:form.Visible and frame.IsLayered)
+            ui(tray.show)
+            active('full')
+        if login == 'tray':
+            assert not ui(lambda:form.Visible)
+            ui(tray.show)
+        assert ui(lambda:form.Visible)
+        print('PASS startup',login,flush=True)
         before=ui(lambda:form.Bounds)
         sample('desktop-light',form,form.webview,frame)
         if pics:
@@ -204,6 +214,35 @@ def test():
                     assert lens.GetPixel(0,0).A==lens.GetPixel(451,127).A==0
                     lens.Save(str(Path(pics)/('capsule-%s-%s.png'%('dark' if dark else 'light',count))),ImageFormat.Png)
                     lens.Dispose()
+        if os.environ.get('MRL_STARTUP_ONLY'):
+            passed.set()
+            return
+        import startup_pref
+        prefs=dict(enabled=False,mode='tray',available=True,error='')
+        def save(home,enabled,mode):
+            prefs.update(enabled=enabled,mode=mode)
+            return prefs.copy()
+        with (patch.object(startup_pref,'read',lambda home:prefs.copy()),
+              patch.object(startup_pref,'save',save)):
+            ui(tray._open_startup)
+            u=bridge._updates
+            wait(lambda:u.sheet and u.sheet.ready)
+            wait(lambda:update_query("!document.querySelector('#startup').hidden"))
+            assert u.phase=='idle'
+            time.sleep(.42)
+            sample('startup-settings',u.sheet.form,u.sheet.view,u.sheet.frame)
+            for mode in ('float','main','tray'):
+                update_query("document.querySelector('input[value="+mode+"]').click()")
+                wait(lambda:prefs['mode']==mode)
+                assert not prefs['enabled']
+            for enabled in (True,False):
+                update_query("document.getElementById('login').click()")
+                wait(lambda:prefs['enabled']==enabled)
+                wait(lambda:update_query("!document.getElementById('login').disabled"))
+            assert u.phase=='idle' and not u.auto
+            update_query("window.chrome.webview.postMessage('later')")
+            wait(lambda:u.sheet is None)
+            print('PASS startup settings via tray, three modes, on/off, independent of updater')
         with patch.object(feed,'get_release',synthetic_release):
             ui(lambda:bridge._caption('updates'))
             u=bridge._updates
@@ -303,8 +342,9 @@ if __name__ == '__main__':
         thread.start()
         assert ready.wait(10)
         instance=ChatInstance(app.HOME)
-        bridge=app.Desktop(addresses[0],instance)
-        w=app.window=webview.create_window('Link · 窗口自检',addresses[0],js_api=bridge,width=1050,
+        login=os.environ.get('MRL_TEST_LOGIN','main')
+        bridge=app.Desktop(addresses[0],instance,login)
+        w=app.window=webview.create_window('Link · 窗口自检',addresses[0],js_api=bridge,hidden=login in ('tray','float'),width=1050,
                     height=750,min_size=(380,520),shadow=False,background_color='#f5f5f7')
         w.events.before_show+=bridge._bind_bridge
         try:

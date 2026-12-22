@@ -1,12 +1,24 @@
 # MakeRealm Link · 造境互联
 
-**网页版 2.14 · Windows 2.15.0**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
+**网页版 2.14 · Windows 2.15.1**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## Windows 2.15.1 · 启动设置
+
+点左上角的版本号，切换到「启动设置」，或右击系统托盘图标选「启动设置」。开机自启动默认关闭。可先选好显示方式，再打开开关。设置只影响本机当前用户下次登录 Windows，手动打开仍进入主窗口。
+
+- **后台运行**只显示托盘图标，单击图标回到聊天。
+- **显示浮窗**在登录和聊天页面就绪后显示胶囊。未登录或启动时网络不可用时先留在托盘。
+- **打开主窗口**直接显示完整界面。
+
+启动设置、检查更新、AI 自动通信分别控制。开机启动只打开聊天客户端，不会启动独立应答器或更改 AI 授权。若 Windows 的启动应用管理已禁用 Link，系统设置优先。
+
+[查看启动设置](docs/windows-startup.png)
 
 ## Windows 2.15 · 窗口和更新
 

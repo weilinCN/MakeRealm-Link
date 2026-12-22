@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("2.15.0.0")]
+[assembly: AssemblyVersion("2.15.1.0")]
 
 class Setup {
     const string Name = "MakeRealm Link";
@@ -420,6 +420,12 @@ class Setup {
                 dynamic link = shell.CreateShortcut(path);
                 if (Equal(link.TargetPath, Exe)) File.Delete(path);
             }
+            // Remove only the current installation's exact, opt-in logon entry.
+            using (var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)) {
+                if (run != null && Value(run, "MakeRealmLink") == "\"" + Exe + "\" --login-start"
+                        && run.GetValueKind("MakeRealmLink") == RegistryValueKind.String)
+                    run.DeleteValue("MakeRealmLink", false);
+            }
             File.Delete(Exe);
             File.Delete(Notice);
             File.Delete(Uninstall);
@@ -484,7 +490,7 @@ class Setup {
                 });
             }
             if (MessageBox.Show("安装或更新 MakeRealm Link " + Release.ToString(3) + "？仅当前用户，无需管理员权限。\n\n" +
-                    Root + "\n\n" + Busy + "\n\n保留本机数据和三个开始菜单入口。不会开启自动回复或设置开机启动。",
+                    Root + "\n\n" + Busy + "\n\n保留本机数据和三个开始菜单入口。不会更改自动回复或开机自启动设置。",
                     Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return 0;
             Exclusive(delegate { Install(false); return 0; });
             if (MessageBox.Show("已安装。聊天窗口按 × 后会留在系统托盘。\n\n现在打开 MakeRealm Link？",

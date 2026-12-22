@@ -20,6 +20,7 @@ from time import monotonic
 
 import update_feed as feed
 import window_frame
+import startup_pref
 
 
 ROOT = Path(__file__).resolve().parent
@@ -87,6 +88,7 @@ class Updates:
         self.installed = _installed() if installed is None else installed
         self.path = self.release = self.sheet = self.temp = self.timer = None
         self.phase, self.message = 'idle', ''
+        self.page, self.login = 'updates', None
         self.progress = 0
         self.cancel = threading.Event()
         self.finished = False
@@ -150,7 +152,7 @@ class Updates:
 
     def model(self):
         r = self.release
-        return {'phase': self.phase, 'current': feed.CURRENT, 'version': r.version if r else '',
+        return {'page': self.page, 'login': self.login, 'phase': self.phase, 'current': feed.CURRENT, 'version': r.version if r else '',
                 'newer': bool(r and r.newer), 'size': r.size if r else 0,
                 'notes': r.notes if r else (), 'progress': self.progress,
                 'auto': self.auto, 'message': self.message, 'portable': not self.installed,
@@ -165,12 +167,26 @@ class Updates:
         if self.sheet:
             self.sheet.render(model)
 
+    def show_startup(self):
+        self._show('startup')
+
     def show(self):
+        self._show('updates')
+
+    def _show(self, page):
         if self.finished:
             return
-        self._stop_timer()
+        self.page = page
+        if page == 'startup':
+            self.login = startup_pref.read(self.home)
+        else:
+            self._stop_timer()
         if self.sheet:
             self.sheet.focus()
+            if page == 'updates' and self.phase == 'idle':
+                self.check()
+            else:
+                self._publish()
             return
         try:
             self.sheet = UpdateSheet(self)
@@ -180,9 +196,9 @@ class Updates:
                 self.sheet.close()
             self.sheet = None
             from System.Windows.Forms import MessageBox
-            MessageBox.Show(self.form,'暂时无法打开软件更新，请重试。','MakeRealm Link')
+            MessageBox.Show(self.form,'暂时无法打开桌面设置，请重试。','MakeRealm Link')
             return
-        if self.phase not in BUSY | {'ready','blocked','available'}:
+        if page == 'updates' and self.phase not in BUSY | {'ready','blocked','available'}:
             self.check()
         else:
             self._publish()
@@ -200,6 +216,21 @@ class Updates:
             return
         if cmd == 'ready':
             self._publish()
+        elif cmd in ('updates','startup') and self.sheet:
+            self._show(cmd)
+        elif cmd in ('login-on','login-off','tray','float','main'):
+            if (self.sheet and self.page == 'startup' and self.login and
+                    self.login['available'] and self.phase != 'verifying'):
+                # Changing a display preference cannot undo a separate opt-out.
+                self.login = startup_pref.read(self.home)
+                enabled = self.login['enabled']
+                mode = self.login['mode']
+                if cmd in ('login-on','login-off'):
+                    enabled = cmd == 'login-on'
+                else:
+                    mode = cmd
+                self.login = startup_pref.save(self.home, enabled, mode)
+                self._publish()
         elif cmd == 'toggle' and self.phase != 'verifying':
             self._toggle()
         elif cmd == 'later' and self.phase != 'verifying' and self.sheet:
@@ -321,7 +352,7 @@ class UpdateSheet:
         from Microsoft.Web.WebView2.WinForms import WebView2
         parent=self.owner.form
         self.form=f=ui.Form()
-        f.Text='MakeRealm Link  ·  软件更新'
+        f.Text='MakeRealm Link  ·  桌面设置'
         f.Icon=parent.Icon
         f.StartPosition=ui.FormStartPosition.Manual
         f.ShowInTaskbar=False
@@ -366,7 +397,7 @@ class UpdateSheet:
     def _failure(self):
         from System.Windows.Forms import MessageBox
         self.close()
-        MessageBox.Show(self.owner.form,'无法加载本机更新窗口，请检查 WebView2。','MakeRealm Link')
+        MessageBox.Show(self.owner.form,'无法加载桌面设置，请检查 WebView2。','MakeRealm Link')
 
     def _block(self,sender,args):
         args.Handled=True
@@ -392,7 +423,8 @@ class UpdateSheet:
             cmd=args.TryGetWebMessageAsString()
         except Exception:
             return
-        if cmd in ('check','download','toggle','later','cancel','apply','ready'):
+        if cmd in ('check','download','toggle','later','cancel','apply','ready',
+                   'updates','startup','login-on','login-off','tray','float','main'):
             from System import Action
             self.form.BeginInvoke(Action(lambda:self.owner.command(cmd) if self.owner.sheet is self else None))
 

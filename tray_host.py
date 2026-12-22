@@ -22,7 +22,7 @@ class ChatInstance:
 
     _serializable = False  # Never expose lifecycle controls to pywebview's JS bridge.
 
-    def __init__(self, profile):
+    def __init__(self, profile, wake=True):
         key = os.path.normcase(os.path.abspath(profile)).encode('utf-8', 'surrogatepass')
         name = 'Local\\MakeRealmLink.Open.' + hashlib.sha256(key).hexdigest()
         kernel = self._kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -42,7 +42,7 @@ class ChatInstance:
         self.primary = error != 183  # ERROR_ALREADY_EXISTS
         if not self.primary:
             try:
-                if not kernel.SetEvent(self._handle):
+                if wake and not kernel.SetEvent(self._handle):
                     raise ctypes.WinError(ctypes.get_last_error())
             finally:
                 self.close()
@@ -62,11 +62,12 @@ class TrayHost:
 
     _serializable = False
 
-    def __init__(self, form, instance, restore_main, updates=None):
+    def __init__(self, form, instance, restore_main, updates=None, startup=None):
         forms = _winforms()
         self._forms, self._form = forms, form
         self._instance, self._restore_main = instance, restore_main
         self._updates = updates
+        self._startup = startup
         self._tray = self._menu = self._icon = self._timer = None
         self._disposed = self._exiting = False
         self._last_state = forms.FormWindowState.Normal
@@ -94,6 +95,8 @@ class TrayHost:
             self._menu.Items.Add('打开主窗口').Click += self._open_main
             self._toggle = self._menu.Items.Add('收起到托盘')
             self._toggle.Click += self._toggle_window
+            if self._startup:
+                self._menu.Items.Add('启动设置…').Click += self._open_startup
             if self._updates:
                 self._menu.Items.Add('检查更新…').Click += self._open_updates
             self._menu.Items.Add(forms.ToolStripSeparator())
@@ -150,6 +153,11 @@ class TrayHost:
 
     def _open_main(self, *_):
         self.show()
+
+    def _open_startup(self, *_):
+        self.show()
+        if self._startup:
+            self._startup()
 
     def _open_updates(self, *_):
         self.show()
