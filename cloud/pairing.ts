@@ -252,6 +252,9 @@ export async function relay(req:Request,env:any,op:string){
   }
   // Consume in timeline order at dispatch, including tasks that subsequently
   // time out. A retry cannot disclose the same question to the visitor twice.
+  // A browser-only assistant may need a cold start before seeing the task.
+  // This does not extend a grant or the freshness window for a new request.
+  const deadline=Math.min(row.expires,now+(auto&&persistent&&!runner&&!(row.readerSeen>now-30000)?240000:90000));
   const eligible=auto?` AND p.replyMode IN ('mention','self') AND ?>p.floor AND ?>p.consumed
    AND EXISTS(SELECT 1 FROM messages m
     JOIN message_agents g ON g.rid=m.rid AND g.uid=m.uid AND g.nonce=m.nonce
@@ -263,9 +266,9 @@ export async function relay(req:Request,env:any,op:string){
    "WHERE id=? AND session=? AND expires>? AND protocol=? AND (deadline IS NULL OR deadline<=?) "+
    "AND (p.responder='browser' OR (p.responder='runner' AND p.runnerState IN ('ready','working') AND p.seen>? AND ? IS NOT NULL)) "+
    "AND "+valid+eligible+" RETURNING id")
-   .bind(task,box,now+90000,source,source,now,id,sid,now,protocol,now,now-30000,source,sec,...(auto?[source,source,source,now-90000,now]:[])).first();
+   .bind(task,box,deadline,source,source,now,id,sid,now,protocol,now,now-30000,source,sec,...(auto?[source,source,source,now-90000,now]:[])).first();
   if(!result)fail(auto?"提问已过期、重复、超出授权范围，或上一次提问尚未结束。":"请等待上一个请求结束",409);
-  return Response.json({task})
+  return Response.json({task,deadline})
  }
  if(op==='answer'){
   const result=await db.prepare("UPDATE link_pairings AS p SET answer=?,question=NULL,seen=? WHERE id=? AND protocol=? AND task=? AND deadline>? AND question IS NOT NULL AND answer IS NULL "+

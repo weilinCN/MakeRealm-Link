@@ -62,7 +62,7 @@
   handled=id;job=ctrl;receipt='working';
   const valid=()=>!ctrl.signal.aborted&&reader===adapter&&task===id&&job===ctrl&&!stopped&&
    !edited&&!$('draft').value&&!offline&&accepted&&phase==='question'&&Date.now()<deadline;
-  const input=Object.freeze({text:$('material').textContent,delivery:auto?'reply':'draft',deadline,signal:ctrl.signal});
+  const input=Object.freeze({text:$('material').textContent,delivery:auto?'reply':'draft',deadline:Math.min(deadline,Date.now()+90000),signal:ctrl.signal});
   notice('原助理已接题，正在处理。输入文字可切回手动。');
   Promise.resolve().then(()=>valid()?adapter.fn(input):null).then(async result=>{
    if(!valid())return;

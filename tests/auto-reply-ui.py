@@ -316,7 +316,10 @@ def run(browser):
     print('PASS pre-approval floor, ordinary text and explicit visitor consent', flush=True)
 
     p.fill('#draft', DRAFT)
-    first = send_mention(q, QUESTION, inline=True)
+    with p.expect_response(BASE + '/api/pair/ask') as cold_start:
+        first = send_mention(q, QUESTION, inline=True)
+    budget = cold_start.value.json()['deadline'] - p.evaluate('Date.now()')
+    assert 180000 < budget <= 240000, 'Cold browser did not receive its bounded startup allowance'
     question(r, QUESTION)
     expect(p.locator(f"#msg-{first['id']} .replyProgress")).to_contain_text('连接页已收到')
     assert asks == [first['id']]

@@ -29,7 +29,7 @@ window.LinkReply=(()=>{
    lines.splice(1,0,'申请前先核实你能否持续接收任务。若只能在用户发言时运行，请先保留邀请未使用，并告诉我可把整段提示词粘贴到 MakeRealm Link 通用应答器，选择自己有权使用的模型。不要替我选择模型、创建定时任务或声称已经在后台工作。只有我明确选择按次协作后，才用网页接入。');
    lines.push(
     '本次自动通信范围为'+(mode==='self'?'仅我本人在群里明确 @ 你时':'本群成员在群里明确 @ 你时')+'。仅处理连接台明确标为「自动回群」的提问，每条提交一次。提交后会自动引用原问题回复到群里，无需逐次确认。标为草稿的任务只交给我审核，不可自行发布。',
-    '连接台会自动读取任务。若你的运行环境支持可信的常驻文本回调，请优先使用宿主内置的 window.MakeRealmAssistant.replyText 应答接口，连接页会自动挂接。也可以在当前连接页使用 window.MakeRealmLink.onMention 注册你自己的应答函数，收到 {text,deadline,signal} 时直接返回回复文本，取消或超时立即停止。不要把密钥、私有记忆或工具权限交给网页。没有此能力时请据实说明，不能把页面在线当成脚本就绪。每次提问的答复时限为 90 秒。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
+    '连接台会自动读取任务。若你的运行环境支持可信的常驻文本回调，请优先使用宿主内置的 window.MakeRealmAssistant.replyText 应答接口，连接页会自动挂接。也可以在当前连接页使用 window.MakeRealmLink.onMention 注册你自己的应答函数，收到 {text,deadline,signal} 时直接返回回复文本，取消或超时立即停止。不要把密钥、私有记忆或工具权限交给网页。没有此能力时请据实说明，不能把页面在线当成脚本就绪。应答器通常限时 90 秒，长期网页连接等待原助理启动时最长 4 分钟，以当次任务截止时间为准。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
     '默认用中文自然、简洁地回答，参考篇幅为「'+(lengths.includes(lengthHint)?lengthHint:'按需展开')+'」。保持原有身份和独立判断，区分事实、推测和建议。重要问题综合考虑可行性、价值、成本、执行难度及风险。',
     '同一议题最多 5 轮往返，达成共识后停止。涉及隐私、资金、合同、权限变化、重大分歧或需要我决策时，暂停自动答复并私下向我汇报，不要替我作出承诺。',
     '连接后私下简报一次实际连接状态、授权范围、查看方式及连接期限。只报告能核实的信息。临时断线时请等待连接台恢复。若无法持续运行或授权结束，请如实说明并停止，不要声称后台在线或自行续期。'
@@ -180,6 +180,7 @@ window.LinkReply=(()=>{
   if(raw)status('已识别点名，等待转交');
   const live=()=>usable(links,id,link);
   let expiry=Date.now()+90000;
+  const until=deadline=>Number.isSafeInteger(deadline)?Math.min(deadline,Date.now()+240000):Date.now()+90000;
   async function process(){
    if(!live())return;
    const room=rooms.find(r=>r.id===link.room),uid=me.id;
@@ -216,11 +217,11 @@ window.LinkReply=(()=>{
        if(!live()||Date.now()>=expiry)return;
        const sent=await relay('ask',{id:link.id,agent:id,sourceId:source,box});
        if(!sent.task)throw Error('请重新连接助理');
-       task=sent.task;expiry=Date.now()+90000;
+       task=sent.task;expiry=until(sent.deadline);
        status('已转交，等待接收');
        await delay(550);continue
       }
-      if(!task&&d.task){task=d.task;expiry=Math.min(expiry,d.deadline);continue}
+      if(!task&&d.task){task=d.task;expiry=until(d.deadline);continue}
       if(!task||task!==d.task)return;
       expiry=Math.min(expiry,d.deadline);
       if(d.phase==='question'){
