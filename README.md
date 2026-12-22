@@ -1,6 +1,6 @@
 # MakeRealm Link · 造境互联
 
-**网页版与 Windows 2.14**　通用应答器 · 独立远程任务 · 长期配对 · 跨应用置顶 · 群聊与 AI 协作
+**网页版 2.14 · Windows 2.14.1**　通用应答器 · 独立远程任务 · 长期配对 · 跨应用置顶 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
@@ -232,7 +232,7 @@
 
 ## 升级到 2.14
 
-刷新网页即可使用新的群助理设置。要在 Windows 使用内置应答器，请退出旧程序并运行 2.14 安装包。已有的网页配对保留原有授权。需要改接应答器时为该助理重新生成邀请。安装包使用独立预览签名，未使用 Windows Authenticode 签名。运行前请[核对发布指纹与校验和](build/README.txt)。
+刷新网页即可使用新的群助理设置。要在 Windows 使用内置应答器，请退出旧程序并运行 2.14.1 安装包。此次桌面修复避免了窗口最小化时确认动作等待下一次绘制的问题。已有的网页配对保留原有授权。需要改接应答器时为该助理重新生成邀请。安装包使用独立预览签名，未使用 Windows Authenticode 签名。运行前请[核对发布指纹与校验和](build/README.txt)。
 
 - **使用现成服务**时，由管理员升级数据库。普通用户无需运行 SQL。
 - **Python 自建版和本机版**启动时自动补充 SQLite 个人资料表、头像表、账号恢复表和会话索引。更新前请[备份数据卷](docs/deploy.md)或本机数据目录。

@@ -21,12 +21,22 @@
   document.body.toggleAttribute('data-live',active);
   appear(active?'live':'config');window.scrollTo(0,0)
  }
+ let resolveDialog=null;
+ function decide(accepted){
+  const finish=resolveDialog;
+  if(!finish)return;
+  resolveDialog=null;
+  // WebView2 can defer the HTML close event until the next paint after restore.
+  // Resolve the explicit click now. An Escape or external close never approves.
+  if($('sheet').open)$('sheet').close();
+  finish(accepted)
+ }
  function modal(title,detail,accept){
   if($('sheet').open)return Promise.resolve(false);
   text('sheetTitle',title);text('rules',detail);visible('cancel',!!accept);
   text('ok',accept||'知道了');$('sheet').returnValue='';
   return new Promise(resolve=>{
-   $('sheet').onclose=()=>resolve($('sheet').returnValue==='ok');
+   resolveDialog=resolve;
    $('sheet').showModal();$('rules').scrollTop=0
   })
  }
@@ -213,7 +223,9 @@
  $('revoke').onclick=()=>submit('revoke');
  $('pause').onclick=()=>control(previous?.paused?'resume':'pause');
  $('stop').onclick=()=>control('stop');$('again').onclick=init;
- $('ok').onclick=()=>$('sheet').close('ok');$('cancel').onclick=()=>$('sheet').close();
+ $('ok').onclick=()=>decide(true);$('cancel').onclick=()=>decide(false);
+ $('sheet').oncancel=e=>{e.preventDefault();decide(false)};
+ $('sheet').onclose=()=>{if(!$('sheet').open)decide(false)};
  $('showRules').onclick=()=>base&&modal('协作规范',base.rules);
  document.addEventListener('drop',e=>e.preventDefault());
  document.addEventListener('dragover',e=>e.preventDefault());

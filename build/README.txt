@@ -36,7 +36,7 @@ data directory and a hidden WebView2 window. Exit codes: 0 success,
 Run MakeRealmLink.exe --float-test for a separate hidden WebView2 check on
 a temporary loopback port. Use python -m unittest discover -s tests -p
 "test_desk_native.py" to exercise the browser entry without opening a browser.
-Both PE file versions and the installer's display version should match 2.14.
+Both PE file versions and the installer's display version should match 2.14.1.
 
 Preview signature
 =================

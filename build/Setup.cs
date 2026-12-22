@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly: AssemblyTitle("MakeRealm Link Setup")]
-[assembly: AssemblyVersion("2.14.0.0")]
+[assembly: AssemblyVersion("2.14.1.0")]
 class Setup {
  const string Name="MakeRealm Link";
  const string RegKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MakeRealmLink";
@@ -64,7 +64,7 @@ class Setup {
      Shortcut(shell,runnerMenu,"--responder","连接本机模型或自己的 API，仅处理本次授权的点名");
      Shortcut(shell,deskMenu,"--desk","使用默认浏览器打开远程任务，凭一次性邀请参与，无需登录");
      using(var k=Registry.CurrentUser.CreateSubKey(RegKey)){
-       k.SetValue("DisplayVersion","2.14.0");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
+       k.SetValue("DisplayVersion","2.14.1");k.SetValue("DisplayName",Name);k.SetValue("DisplayIcon",exe);k.SetValue("InstallLocation",root);
        k.SetValue("UninstallString","\""+uninstall+"\"");k.SetValue("NoModify",1);k.SetValue("NoRepair",1);
      }
      if(MessageBox.Show("已安装。现在打开 MakeRealm Link？",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)Process.Start(exe);

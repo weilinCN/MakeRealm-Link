@@ -69,6 +69,9 @@ def run(br):
         assert not page.input_value('#key') and not relay.calls
         page.click('#syncList')
         expect(page.locator('#model')).to_have_value('sample:small')
+        # A minimized native WebView can defer the close event until another paint.
+        # The explicit authorizing click must resolve even if that event never arrives.
+        page.evaluate("""document.addEventListener('close', e=>e.stopImmediatePropagation(), true)""")
         page.click('#trial')
         page.click('#ok')
         expect(page.locator('#testInfo')).to_contain_text('收到文字答复')
