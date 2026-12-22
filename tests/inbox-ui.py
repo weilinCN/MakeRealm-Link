@@ -38,6 +38,14 @@ def route(r):
         return r.fulfill(path=src) if src.is_file() else r.fulfill(status=404)
     if u.path == '/api/features':
         return r.fulfill(json={})
+    if u.path == '/api/hub/projects':
+        return r.fulfill(json=dict(projects=[]))
+    if u.path == '/api/hub/posts':
+        return r.fulfill(json=dict(posts=[],more=False))
+    if u.path == '/api/access/summary':
+        return r.fulfill(json=dict(pending=0,groups=[]))
+    if u.path.endswith('/agents'):
+        return r.fulfill(json=dict(policy='mention',agents=[]))
     if u.path == '/api/me':
         rooms = [dict(id=k, name='Room'+str(k), owner=1, members=users,
                       keyId='a'*64 if k==4 else None, last=rows[-1] if rows else None) for k, rows in db.items()]
@@ -95,6 +103,7 @@ with sync_playwright() as pw:
     context = browser.new_context(viewport={'width':1200,'height':755}, reduced_motion='reduce')
     add(1)
     p = select_browser()
+    p.locator('nav [data-rid="1"]').click()
     p.wait_for_selector('#msg-1')
     p.close()
     add(2,4)

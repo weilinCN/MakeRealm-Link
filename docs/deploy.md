@@ -1,6 +1,6 @@
 # 团队服务部署
 
-本文适用于 **2.9 Python 自建版**。聊天和附件由团队服务器保存，服务端可读。需要云端的身份验证或加密群功能时，请参阅 [Worker 部署说明](../cloud/README.md)。直接使用现成云端服务的成员可从[登录与加入群聊](../README.md#三步进入同一个群)开始。
+本文适用于 **2.10 Python 自建版**。聊天和附件由团队服务器保存，服务端可读。需要云端的身份验证或加密群功能时，请参阅 [Worker 部署说明](../cloud/README.md)。直接使用现成云端服务的成员可从[登录与加入群聊](../README.md#三步进入同一个群)开始。
 
 ## 首次部署
 
@@ -19,12 +19,12 @@
 
 Caddy 负责 HTTPS 和 WebSocket 反向代理。浏览器打开团队 HTTPS 地址，确认显示正确域名。用团队注册码创建账号，设置 8–128 个字符的密码。建群后私发邀请链接。团队注册码控制账号注册，群邀请码控制加入具体群聊。二者可以独立更换。不要把注册码写进公开链接。
 
-## 从旧版升级到 2.9
+## 从旧版升级到 2.10
 
-2.9 启动时自动补充群助理、群权限和消息署名表。请同步完整网页目录。自建 Python 版支持点名和群权限，一次性提示词配对需使用公网 Worker 版。
+2.10 启动时自动补充群助理、群权限、消息署名、项目、广场与入群申请表。请同步 access_board.py。请同步完整网页目录。自建 Python 版支持点名和群权限，一次性提示词配对需使用公网 Worker 版。
 
 1. 在原 Compose 项目目录运行 `docker compose stop chat`。完整备份 `chat_data` 卷，包括 `link.sqlite3`、数据库相关文件和 `files` 目录。妥善加密保存，在隔离环境验证备份可恢复。
-2. 更新代码，保留原来的 `.env`、Compose 项目名和数据卷。使用配套的 `server.py` 和整个 `web/` 目录，包含画廊图片 `shore.webp`、引导、头像和 AI 协作资源。
+2. 更新代码，保留原来的 `.env`、Compose 项目名和数据卷。使用配套的 `server.py`、`access_board.py` 和整个 `web/` 目录，包含画廊图片 `shore.webp`、引导、头像和 AI 协作资源。
 3. 运行 `docker compose config --quiet` 检查配置，再运行 `docker compose up -d --build` 和 `docker compose ps`。服务启动会自动在 SQLite 中补充 `user_profiles` 和 `user_portraits` 表。旧账号保留原用户名和头像底色。个人照片存于数据库，附件存于 `files`。
 
 **自建版无需手动运行 SQL。** 只有单独维护云端 Worker 的管理员才需要按 [D1 迁移说明](../cloud/README.md#d1-setup-and-upgrades)应用 [2.7 升级脚本](../cloud/upgrade-2.7.sql)。

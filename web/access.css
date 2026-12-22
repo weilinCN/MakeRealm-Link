@@ -1,0 +1,104 @@
+/* One glass sheet, shared tab tray and an inset reading surface. */
+dialog:has(.accessBoard){
+ width:min(512px,95vw);max-height:min(850px,94dvh);border-radius:28px;
+ color:var(--fg);overscroll-behavior:contain;scrollbar-gutter:stable
+}
+dialog:has(.accessBoard)>header{z-index:4;padding:16px 14px 12px 24px}
+#panel:has(.accessBoard){padding:8px 22px 21px}
+.accessBoard{
+ --tile:color-mix(in srgb,var(--control) 62%,transparent);
+ --fine:color-mix(in srgb,var(--fg) 71%,transparent);
+ --ok:#04664b;
+ color:var(--fg);font-size:1rem;line-height:1.5;
+ display:grid;grid-template-columns:minmax(0,1fr);gap:16px
+}
+[data-theme=dark] .accessBoard{--ok:#8be6c4}
+.accessBoard :is(h4,strong,p,button,input,select){margin:0;min-width:0}
+.accessBoard h4{font-size:.91rem;font-weight:600;line-height:1.55}
+.accessBoard strong{font-size:1rem;font-weight:585;white-space:normal;overflow-wrap:anywhere}
+.accessBoard :is(p,time){color:var(--fine);font-size:.875rem;line-height:1.63;overflow-wrap:anywhere;text-wrap:pretty}
+.accessBoard time{font-size:.78rem;white-space:nowrap}
+.accessBoard button{min-height:39px;padding:9px 13px;gap:5px;font-size:.9rem;line-height:1.4;border-radius:14px;white-space:normal}
+.accessBoard button.primary{font-weight:590;padding:11px 17px;min-height:44px}
+.accessBoard .gaSmall{color:var(--highlight);background:var(--thin);box-shadow:var(--lens)}
+.accessBoard .gaSmall:hover{background:var(--control)}
+.accessBoard .gaText{color:var(--link);background:transparent}
+.accessBoard .gaText:hover{background:var(--chip)}
+.accessBoard .gaLine,.accessBoard .gaIdentity,.accessBoard .gaFooter,.accessBoard .gaDecide{
+ display:flex;align-items:center;min-width:0;gap:12px;justify-content:space-between
+}
+.accessBoard .gaIdentity{justify-content:flex-start}
+.accessBoard .gaIdentity .avatar{width:42px;height:42px}
+.accessBoard .gaInfo{min-width:0;display:grid;gap:3px;grid-template-columns:minmax(0,1fr)}
+.accessBoard .gaIdentity .gaInfo strong{white-space:normal;overflow-wrap:anywhere}
+.accessBoard .gaIdentity p{font-size:.825rem}
+.accessBoard .gaTabs{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--chip);
+ padding:4px;border-radius:18px;box-shadow:inset 0 0 0 1px var(--hairline)
+}
+.accessBoard .gaTabs button{padding-inline:3px;color:var(--fine)}
+.accessBoard .gaTabs [aria-pressed=true]{background:var(--control);box-shadow:var(--lens);color:var(--fg);font-weight:620}
+.accessBoard .gaTabs span{font-size:.75rem;line-height:1.4;padding-inline:5px;border-radius:15px;background:var(--highlight);color:var(--bg)}
+.accessBoard :is(.gaPane,.gaField,.gaList,.gaRow,.gaWell,.gaDetails){
+ display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start
+}
+.accessBoard .gaPane{gap:20px}
+.accessBoard .gaList,.accessBoard .gaWell{
+ padding:0 16px;gap:0;border-radius:19px;background:var(--tile);box-shadow:inset 0 0 0 1px var(--hairline)
+}
+.accessBoard .gaWell{gap:14px;padding-block:16px}
+.accessBoard .gaList>.gaNote{padding:25px 5px;text-align:center}
+.accessBoard .gaRow{gap:10px;padding-block:15px}
+.accessBoard .gaRow+.gaRow,.accessBoard .gaDetails{border-top:1px solid var(--hairline)}
+.accessBoard .gaRow>.gaNote{padding-inline:1px}
+.accessBoard .gaDetails{padding-top:14px;gap:17px}
+.accessBoard :is(input[type=text],select){
+ appearance:none;display:block;box-sizing:border-box;font:inherit;line-height:1.45;
+ color:var(--fg);border-radius:14px;min-height:44px;width:100%;min-width:0;flex:1 1 0%;
+ border:1px solid var(--hairline);background:var(--tile);padding:10px 13px
+}
+.accessBoard select{cursor:pointer;padding-right:34px;background-position:right 12px center;background-repeat:no-repeat;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='m3 5 5 5 5-5' fill='none' stroke='%2379859b' stroke-width='2'/%3E%3C/svg%3E")}
+.accessBoard option{color:var(--fg);background:var(--bg)}
+.accessBoard :is(input,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.accessBoard .gaShare{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.accessBoard .gaShare button{padding-inline:3px}
+.accessBoard #gaCode{text-align:center;font:500 .91rem/1.5 ui-monospace,Consolas,monospace;letter-spacing:.02em}
+.accessBoard .gaOption{display:flex;align-items:center;justify-content:space-between;gap:18px;cursor:pointer}
+#panel .accessBoard .gaOption input{
+ appearance:none;display:block;flex:0 0 44px;width:44px;height:26px;border-radius:15px;
+ padding:3px;border:0;background:color-mix(in srgb,var(--fg) 26%,transparent);
+ cursor:pointer;transition:background-color .2s
+}
+#panel .accessBoard .gaOption input:before{
+ content:'';display:block;width:20px;height:20px;border-radius:50%;background:white;
+ box-shadow:0 1px 4px #06133644;transition:transform .23s var(--ease)
+}
+#panel .accessBoard .gaOption input:checked{background:#2462be}
+#panel .accessBoard .gaOption input:checked:before{transform:translateX(18px)}
+.accessBoard .gaQuote{border-left:3px solid var(--accent);padding-left:12px;color:var(--fg);font-size:.98rem}
+.accessBoard .gaDecide{justify-content:flex-end;gap:8px}
+.accessBoard .gaDecide button{min-width:76px;min-height:40px;padding-block:8px}
+.accessBoard .gaState{font-size:.875rem;color:var(--fine);font-weight:570}
+.accessBoard .gaState[data-status=pending]{color:var(--highlight)}
+.accessBoard .gaState[data-status=approved]{color:var(--ok)}
+.accessBoard .gaUnread:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--link);vertical-align:middle}
+.accessBoard p.gaError,.accessBoard .gaReject{color:var(--red)}
+.accessBoard>.gaLine{border-top:1px solid var(--hairline);padding-top:9px}
+.accessBoard>.gaLine .gaNote{font-size:.82rem}
+.accessBoard #gaRefresh,.accessBoard #gaRotate{min-height:34px;padding:5px 9px;margin-right:-7px}
+@media(max-width:430px){
+ dialog:has(.accessBoard){border-radius:23px;max-height:95dvh}
+ dialog:has(.accessBoard)>header{padding:9px 10px 8px 17px}
+ #panel:has(.accessBoard){padding:7px 14px max(16px,env(safe-area-inset-bottom))}
+ .accessBoard .gaLine,.accessBoard .gaIdentity,.accessBoard .gaFooter{gap:8px}
+ .accessBoard :is(.gaList,.gaWell){padding-inline:12px}
+ .accessBoard .gaTabs button{font-size:.855rem;gap:2px}
+ .accessBoard :is(.gaLine,.gaFooter) button{padding-inline:10px}
+ .accessBoard .gaIdentity .avatar{width:35px;height:35px}
+ .accessBoard .gaIdentity .gaInfo strong{white-space:normal}
+ .accessBoard .gaPane{gap:16px}
+ .accessBoard #gaCode{font-size:.83rem;padding-inline:8px}
+}
+@media(prefers-reduced-motion:reduce){.accessBoard *,.accessBoard *:before{transition:none!important}}
+@media(forced-colors:active){#panel .accessBoard .gaOption input{appearance:auto}#panel .accessBoard .gaOption input:before{display:none}}

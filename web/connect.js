@@ -5,9 +5,11 @@
  const $=id=>document.getElementById(id);
  let link,pass='',task='',expires=0,phase='initial',active=false;
  let timer,clock,busy=false,failures=0,stopped=false,queued='';
+ let accepted=false,wantAccept=false;
  const controllers=new Set();
  const labels={
-  waiting:['等待邀请方确认','请在原来的对话中核对以下六位数字。确认后即可接收提问。'],
+  waiting:['等待邀请方确认','请在原来的对话中核对以下六位数字。确认后将显示协作规范。'],
+  protocol:['请确认协作规范','邀请方已核对身份。以下公开规范适用于本次连接，请阅读后决定是否接受。'],
   ready:['已连接','请保持本页打开。邀请方主动提问后，文字会出现在这里。'],
   question:['收到一条提问','你的回复仅作为草稿，由邀请方审核发送。'],
   answered:['草稿已提交','等待邀请方查看。你可以留在本页接收下一次提问。']
@@ -28,7 +30,8 @@
   for(const controller of controllers)controller.abort();
   pass='';link=null;expires=0;phase='ended';queued='';clearQuestion();notice();
   $('code').textContent='';
-  for(const id of ['initial','controls','waiting','question'])$(id).hidden=true;
+  accepted=wantAccept=false;
+  for(const id of ['initial','controls','waiting','protocol','question'])$(id).hidden=true;
   heading(title,description)
  }
  async function post(op,body){
@@ -47,7 +50,7 @@
  function count(){
   const text=$('draft').value,n=text.length;
   $('count').textContent=n+' / 4000';$('count').classList.toggle('error',n>4000);
-  $('answer').disabled=phase!=='question'||!text.trim()||n>4000||active
+  $('answer').disabled=!accepted||phase!=='question'||!text.trim()||n>4000||active
  }
  function tick(){
   const left=Math.ceil((expires-Date.now())/1000);
@@ -60,11 +63,24 @@
   phase=next;
   $('initial').hidden=true;
   $('waiting').hidden=next!=='waiting';
+  $('protocol').hidden=next!=='protocol';
+  $('stop').hidden=next==='protocol';
   $('question').hidden=next!=='question';
   $('controls').hidden=false;
+  if(next==='protocol'){
+   accepted=false;
+   $('acceptProtocol').disabled=$('declineProtocol').disabled=false;
+   $('protocolTitle').textContent=LinkProtocol.title;
+   $('protocolVersion').textContent='v'+LinkProtocol.version;
+   $('protocolRules').replaceChildren(...LinkProtocol.sections().map(([label,body])=>{
+    const li=document.createElement('li'),title=document.createElement('strong'),copy=document.createElement('p');
+    title.textContent=label;copy.textContent=body;li.append(title,copy);return li
+   }))
+  }
   if(next!=='waiting')$('code').textContent='';
   if(next!=='question')clearQuestion();
-  heading(...labels[next]);count()
+  heading(...labels[next]);count();
+  if(next==='protocol'||next==='ready')window.scrollTo(0,0)
  }
  function schedule(){
   clearTimeout(timer);
@@ -91,6 +107,12 @@
    if(!Object.hasOwn(labels,data.phase))throw Error();
    expires=data.expires;
    if(!tick())return;
+   if(data.phase!=='waiting'&&(!window.LinkProtocol||data.version!==LinkProtocol.version)){
+    end('规范版本已更新','当前页面与服务版本不一致。请让邀请方重新生成链接。');return
+   }
+   if(!accepted&&['ready','question','answered'].includes(data.phase)){
+    show('protocol');return
+   }
    if(data.phase==='question'){
     if(!data.task||typeof data.task!=='string'||typeof data.box!=='string')throw Error();
     if(task!==data.task){
@@ -112,7 +134,9 @@
   }catch(e){handle(e)}
   finally{
    const requested=queued;queued='';setBusy(false);
-   if(requested&&requested===task&&!failures&&!stopped)submit();
+   if(wantAccept&&!failures&&phase==='protocol'&&!stopped)acceptProtocol();
+   else if(requested&&requested===task&&!failures&&!stopped)submit();
+   else if(wantAccept){wantAccept=false;$('acceptProtocol').disabled=$('declineProtocol').disabled=false;schedule()}
    else schedule()
   }
  }
@@ -131,8 +155,24 @@
    if(!stopped)end('申请未完成','请检查网络，或让邀请方重新生成一次性链接。此页不会重复申请。')
   }finally{setBusy(false);schedule()}
  };
+ async function acceptProtocol(){
+  if(stopped||!pass||phase!=='protocol'||accepted||!tick())return;
+  $('acceptProtocol').disabled=$('declineProtocol').disabled=true;
+  if(busy){wantAccept=true;return}
+  wantAccept=false;clearTimeout(timer);setBusy(true);notice('正在确认规范版本…');
+  try{
+   const data=await post('accept',{pass,version:LinkProtocol.version});
+   if(stopped)return;
+   if(data.phase==='ended'){end();return}
+   if(data.ok!==true||data.version!==LinkProtocol.version)throw Error();
+   accepted=true;notice();show('ready')
+  }catch{
+   if(!stopped)notice('未确认接受结果。请检查连接后再点击「已阅读并接受」。',true)
+  }finally{setBusy(false);$('acceptProtocol').disabled=$('declineProtocol').disabled=false;schedule()}
+ }
+ $('acceptProtocol').onclick=acceptProtocol;
  async function submit(){
-  if(!pass||!task||phase!=='question'||$('answer').disabled||!tick())return;
+  if(!accepted||!pass||!task||phase!=='question'||$('answer').disabled||!tick())return;
   // A check may already be in flight when the visitor presses submit.
   // Honor this single click only if that check confirms the same question.
   if(busy){queued=task;setBusy(true,true);return}
@@ -155,13 +195,13 @@
  $('answer').onclick=submit;
  $('draft').oninput=count;
  $('refresh').onclick=()=>check(true);
- $('stop').onclick=async()=>{
+ $('declineProtocol').onclick=$('stop').onclick=async()=>{
   if(stopped||!pass)return;
-  const session=pass;
+  const session=pass,declined=phase==='protocol';
   end('已停止接收','正在通知邀请方断开连接。');
   try{
    await post('stop',{pass:session});
-   heading('连接已断开','可以关闭这个标签页。重新连接时，请使用新的邀请链接。')
+   heading(declined?'已拒绝并断开':'连接已断开','可以关闭这个标签页。重新连接时，请使用新的邀请链接。')
   }catch{heading('本页已断开','未能确认邀请方的连接状态，请让对方手动结束配对。')}
  };
  document.addEventListener('visibilitychange',()=>{

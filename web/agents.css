@@ -45,3 +45,78 @@ dialog:has(.agentSheet){width:min(448px,94vw);color:var(--fg)}
  .agentSheet .agentModes button{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.agentHero:before,.agentSheet button{transition:none}.agentHero:hover:before{transform:none}}
+
+/* 2.10 · Give identity, participants and permission separate focal areas. */
+dialog:has(.agentSheet){width:min(474px,calc(100vw - 24px));max-height:92dvh;scrollbar-width:thin}
+dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
+.agentSheet{gap:15px}
+.agentHero,.agentService{
+ padding:26px 20px 24px;border-radius:24px;box-shadow:var(--lens);
+ background:linear-gradient(160deg,#fff2,transparent 64%),var(--chip)
+}
+.agentHero::before{
+ inset:-15%;opacity:.25;filter:blur(17px) saturate(1.08);
+ background:var(--realm-art,url('/prism.webp')) 43% 61% / cover no-repeat
+}
+.agentHero::after{
+ content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+ background:linear-gradient(118deg,transparent 22%,#ffffff28 44%,transparent 67%);
+ background-size:270% 100%;background-position:100% 0
+}
+.agentHero strong{white-space:normal;overflow-wrap:anywhere;max-width:100%;letter-spacing:-.025em;font-size:1.27rem}
+.agentStage{font-size:.775rem;font-weight:590;letter-spacing:.06em;font-variant-numeric:tabular-nums;margin-bottom:5px;color:var(--fg)}
+.agentStage:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:8px;vertical-align:2px;background:currentColor}
+.agentHero>.agentNote{max-width:29em;opacity:.89;text-wrap:pretty}
+.agentHome{grid-template-columns:auto minmax(0,1fr);justify-items:start;column-gap:14px;row-gap:3px;text-align:start;padding:21px 17px 16px}
+.agentHome .agentMark{
+ grid-row:1/3;align-self:center;width:54px;height:54px;margin:0;border-radius:18px;color:white;
+ box-shadow:var(--lens),inset 0 1px 2px #fffe,0 5px 11px #181f451a;
+ background:linear-gradient(125deg,#fff4,transparent),var(--realm-art,url('/prism.webp')) 41% 64%/240% auto #485486
+}
+.agentHome svg{width:33px;height:auto;filter:drop-shadow(0 1px 2px #19275a55)}
+.agentHome .agentConnect{
+ display:grid;grid-template-columns:minmax(0,1.44fr) minmax(0,1fr);margin-top:13px;grid-column:1/-1;width:100%;gap:8px
+}
+.agentConnect :only-child{grid-column:1/-1}
+.agentConnect :is(a,.secondary){display:grid;place-items:center;min-height:44px;font-weight:550;font-size:.875rem;background:var(--chip);border-radius:22px;text-decoration:none;box-shadow:var(--lens)}
+.agentConnect a:hover{background:var(--control);color:var(--fg)}
+.agentSheet .agentTitle{margin:4px 0 0;font-size:.925rem;font-weight:610}
+.agentRoster{display:grid;gap:0;margin-top:-8px;padding:0 14px;background:var(--chip);border-radius:19px}
+.agentRoster .agentMember{padding:12px 0}
+.agentRoster .agentMember+.agentMember{border-top:1px solid var(--line)}
+.agentRoster .agentBadge{width:35px;height:35px;border-radius:12px;color:var(--fg);background:var(--control)}
+.agentRoster .agentBadge svg{width:18px;height:18px}
+.agentRoster .agentBy b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agentSheet .agentText{font-size:.82rem;color:var(--link);min-height:36px}
+.agentPolicy,.agentService{display:grid;gap:9px}
+.agentPolicy .agentModes,.agentVerify{border-radius:19px;background:var(--chip)}
+.agentSheet .agentModes button{border-radius:16px;min-height:36px}
+.agentSheet .agentModes [aria-pressed=true]{background:var(--control);box-shadow:var(--lens)}
+.agentService,.agentVerify{padding:15px}
+.agentProviderLine{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.agentProviderLine select{max-width:52%;cursor:pointer}
+.agentService p:last-child{font-weight:550;color:var(--fg)}
+.agentSheet .agentVerify input{background:var(--active)}
+.agentSheet label{font-size:.875rem;font-weight:540}
+.agentRules{padding:12px 15px;background:var(--chip);border-radius:17px}
+.agentRules summary{font-size:.875rem;cursor:pointer;color:var(--fg)}
+.agentRules p{white-space:pre-wrap;margin-top:12px}
+@media(max-width:435px){
+ .agentHome{padding:17px 12px 12px;column-gap:10px}
+ .agentHome .agentMark{width:46px;height:46px;border-radius:16px}
+ .agentHome .agentConnect{grid-template-columns:1fr;gap:4px}
+ .agentHome .agentConnect>:last-child:not(:only-child){box-shadow:none;background:none}
+ .agentRoster{padding-inline:9px}.agentRoster .agentMember{gap:5px}.agentRoster .agentBadge{display:none}
+ .agentSheet .agentText{padding-inline:4px;min-height:44px}
+ .agentSheet .agentModes button{min-height:42px}
+}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.still) .agentHero::after{animation:agent-sheen 1.05s var(--ease) both}
+ :root:not(.still) :is(.agentHero,.agentVerify,.agentRoster){animation:agent-in .32s var(--ease)}
+ @keyframes agent-sheen{to{background-position:0% 0}}
+ @keyframes agent-in{from{opacity:.54;transform:translateY(6px) scale(.992)}}
+}
+@media(prefers-contrast:more){
+ .agentHero::before,.agentHero::after{display:none}
+ .agentHome,.agentRules,.agentService,.agentModes{outline:1px solid currentColor}
+}

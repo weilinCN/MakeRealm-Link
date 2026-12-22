@@ -123,3 +123,59 @@ textarea::placeholder{color:var(--secondary)}
  .sheet,#material{backdrop-filter:none;background:var(--surface)}
  .rules,textarea,button{border:1px solid currentColor}
 }
+/* A readable, uninterrupted document. No nested scroll or hidden clauses. */
+.sheet:has(#protocol:not([hidden])){width:min(100%,644px)}
+.sheet:has(#protocol:not([hidden])) .head{flex-direction:row;text-align:start;gap:15px}
+.sheet:has(#protocol:not([hidden])) .mark{width:56px;height:56px}
+.sheet:has(#protocol:not([hidden])) .intro p{margin-top:6px;font-size:.897rem}
+#protocol .line{align-items:center;padding-bottom:11px;border-bottom:1px solid var(--line);gap:12px}
+#protocolTitle{font-size:1.055rem;letter-spacing:-.02em}
+#protocolVersion{
+ font-size:.825rem;font-weight:580;font-variant-numeric:tabular-nums;color:var(--accent);
+ background:var(--tile);padding:3px 12px;border-radius:16px;border:1px solid var(--edge)
+}
+#protocolRules{counter-reset:clause;list-style:none;margin:15px 0 20px;padding:0;display:grid;gap:12px}
+#protocolRules li{position:relative;padding-left:38px;counter-increment:clause}
+#protocolRules li::before{
+ content:counter(clause,decimal-leading-zero);position:absolute;top:0;left:0;display:grid;place-items:center;
+ width:26px;height:26px;border:1px solid var(--edge);border-radius:10px;background:var(--tile);
+ font-size:.76rem;font-weight:590;color:var(--accent);font-variant-numeric:tabular-nums
+}
+#protocolRules strong{display:block;font-size:.935rem;line-height:1.5;font-weight:610}
+#protocolRules p{font-size:.89rem;line-height:1.63;margin-top:2px;text-wrap:pretty}
+.decide{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+#declineProtocol{color:var(--alert)}
+@media(min-width:850px){
+ .sheet:has(#protocol:not([hidden])){
+  width:min(100%,934px);padding:12px;display:grid;grid-template-columns:28fr 62fr;grid-template-rows:1fr auto auto;
+  column-gap:12px;background-image:linear-gradient(115deg,#ffffff13,transparent 69%)
+ }
+ .sheet:has(#protocol:not([hidden])) .head{
+  grid-area:1/1;flex-direction:column;align-items:start;gap:20px;padding:28px 17px 14px;isolation:isolate;position:relative;overflow:hidden
+ }
+ .sheet:has(#protocol:not([hidden])) .mark{width:74px;height:74px}
+ .sheet:has(#protocol:not([hidden])) .intro p{margin-top:12px;line-height:1.75}
+ .sheet:has(#protocol:not([hidden])) #notice{grid-area:2/1;margin-inline:16px;text-align:start}
+ .sheet:has(#protocol:not([hidden])) footer{grid-area:3/1;margin:15px;padding-top:12px}
+ #protocol{
+  grid-area:1/2/4/3;padding:21px 24px 18px;border-radius:24px;
+  box-shadow:inset 0 0 0 1px var(--edge),0 5px 18px -17px var(--shadow);background:var(--tile)
+ }
+ #protocol .line{margin-top:0}
+ #declineProtocol{border:1px solid var(--line)}
+}
+@media(max-width:420px){
+ #protocolRules{gap:16px}
+ #protocolRules li{padding-left:32px}
+ #protocolRules li::before{font-size:.73rem;width:23px;height:23px;border-radius:9px}
+ #protocolTitle{font-size:.96rem}
+ .decide{grid-template-columns:1fr 1.25fr;gap:7px}
+ .decide button{font-size:.865rem;padding:8px 5px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .sheet:has(#protocol:not([hidden])) .head,#protocol,#protocolRules li{animation:appear .32s cubic-bezier(.2,.75,.22,1) backwards}
+ #protocolRules li:nth-child(2){animation-delay:.025s}
+ #protocolRules li:nth-child(3){animation-delay:.05s}
+ #protocolRules li:nth-child(4){animation-delay:.075s}
+ #protocolRules li:nth-child(5){animation-delay:.1s}
+}

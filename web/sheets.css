@@ -1,0 +1,150 @@
+/* Secondary sheets share the active room's glass, tint and type scale. */
+dialog:has(#panel>.ls-sheet){
+ width:min(436px,calc(100vw - 24px));max-width:calc(100vw - 24px);
+ max-height:calc(100dvh - 32px);overscroll-behavior:contain;
+ --ls-pad:20px;--ls-read:var(--fg);--ls-row:var(--thin);--ls-key:var(--link)
+}
+dialog:has(#panel>.ls-members){width:min(478px,calc(100vw - 24px))}
+dialog:has(#panel>.ls-sheet)>header{padding:16px 15px 14px calc(var(--ls-pad) + 3px);z-index:4}
+dialog:has(#panel>.ls-sheet)>header h3{
+ color:var(--ls-read);font-weight:625;font-size:1.16rem;line-height:1.4;letter-spacing:-.025em;
+ min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+dialog:has(#panel>.ls-sheet)>header button{width:35px;height:35px;background:var(--chip);color:var(--dim)}
+#panel:has(>.ls-sheet){padding:4px var(--ls-pad) var(--ls-pad);gap:0}
+#panel>.ls-sheet{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:12px;color:var(--ls-read)}
+#panel>.ls-sheet>*{min-width:0}
+.ls-sheet .ls-icon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.72;pointer-events:none}
+.ls-sheet :is(.ls-invite,.ls-info,.ls-choices,.ls-roster,.ls-list,.ls-tools){
+ border-radius:19px;box-shadow:var(--lens);background:var(--ls-row)
+}
+#panel>.ls-sheet button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.ls-sheet :is(.ls-action,.ls-choices,.ls-roster,.ls-tools) button{
+ color:var(--ls-read);font-size:.94rem;font-weight:510;background:none;box-shadow:none;min-height:45px
+}
+#panel>.ls-sheet :is(.ls-action,.ls-choices,.ls-roster,.ls-tools) button:hover{
+ color:var(--ls-key);background:var(--chip)
+}
+.ls-sheet :is(.ls-choices,.ls-list,.ls-roster,.ls-tools){padding:4px}
+.ls-sheet :is(.ls-choices,.ls-list,.ls-roster)>*+*{position:relative}
+.ls-sheet :is(.ls-choices,.ls-list,.ls-roster)>*+*:before{
+ content:'';position:absolute;top:0;left:45px;right:12px;pointer-events:none;height:1px;background:var(--line)
+}
+/* Two paths to a new conversation, with one clear primary action. */
+#panel .ls-start #make{
+ display:flex;justify-content:flex-start;text-align:left;gap:14px;min-height:92px;
+ border-radius:20px;padding:19px;color:#fff;overflow:hidden;isolation:isolate;position:relative;
+ background:#263a5c;box-shadow:inset 0 1px 1px #fff3,0 7px 17px -9px #09193880
+}
+#panel .ls-start #make:before{
+ content:'';position:absolute;inset:-4px;z-index:-1;opacity:.92;
+ background:linear-gradient(111deg,#122342ee,#122342c2 54%,#1c234335),var(--realm-art,url('/prism.webp')) center 45% / cover
+}
+#panel .ls-start #make:focus-visible{outline-color:#e8f4ff}
+.ls-start #make .ls-icon{width:36px;height:36px;stroke-width:1.28}
+.ls-start .ls-caption{display:grid;text-align:left;min-width:0;gap:3px}
+.ls-start .ls-caption strong{font-weight:575;font-size:1rem}
+.ls-start .ls-caption small{font-size:.845rem;font-weight:430;line-height:1.45;color:var(--dim);white-space:normal}
+.ls-start #make strong{font-size:1.14rem}
+.ls-start #make small{color:#f1f6ff}
+.ls-start .ls-choices button{width:100%;justify-content:start;gap:15px;border-radius:15px;padding:13px 15px}
+.ls-start .ls-choices .ls-icon{width:24px;height:24px;color:var(--ls-key);stroke-width:1.6}
+.ls-start .ls-choices button:before{left:54px}
+/* Invitation and group creation use native inputs, including the original checkbox. */
+#panel>.ls-form{gap:18px}
+.ls-form .ls-field{position:relative}
+.ls-form .ls-field label{font-size:.88rem;color:var(--dim)}
+#panel .ls-field input,#panel .ls-filter{
+ width:100%;border-radius:15px;padding:13px 15px;font-size:1rem;line-height:1.4;
+ background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 2px 3px #16244306,0 1px 0 #ffffff26
+}
+#panel .ls-field input:focus,#panel .ls-filter:focus{
+ border-color:var(--accent);background:var(--active);
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)
+}
+.ls-form .ls-meter{position:absolute;right:2px;top:1px;font-size:.82rem;font-variant-numeric:tabular-nums;color:var(--dim)}
+.ls-form .ls-meter.ls-over{color:var(--red)}
+.ls-form .ls-info{display:flex;gap:11px;align-items:flex-start;padding:15px;color:var(--ls-key)}
+.ls-form .ls-info:has(label){display:block}
+#panel .ls-info label.secureOption{padding:1px 0 10px;display:flex;gap:9px;font-size:.96rem;color:var(--fg)}
+#panel .ls-info .secureOption input{
+ appearance:none;display:block;width:42px;height:25px;position:relative;order:1;margin-left:auto;
+ flex:none;border-radius:25px;padding:0;cursor:pointer;background:var(--stroke);border:0
+}
+#panel .ls-info .secureOption input:after{content:'';position:absolute;left:3px;top:3px;width:19px;height:19px;background:white;border-radius:50%;box-shadow:0 2px 5px #02081745}
+#panel .ls-info .secureOption input:checked{background:var(--accent)}
+#panel .ls-info .secureOption input:checked:after{transform:translateX(17px)}
+#panel .ls-info .secureOption input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.ls-form #confirm{font-size:1rem;width:100%;min-height:48px}
+.ls-sheet :is(.ls-info,.ls-invite,.ls-security) p{font-size:.87rem;line-height:1.6;color:var(--dim);overflow-wrap:anywhere;text-wrap:pretty}
+/* Group tools keep the high-frequency destinations side by side. */
+.ls-menu .ls-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.ls-menu .ls-tools button{
+ border-radius:16px;min-width:0;display:grid;justify-items:center;
+ gap:8px;padding:13px 3px 11px;font-size:.84rem;line-height:1.3;text-wrap:balance
+}
+.ls-menu .ls-tools .ls-icon{color:var(--ls-key);width:25px;height:25px;stroke-width:1.6}
+.ls-menu .ls-action{position:relative}
+.ls-menu .ls-action .ls-icon{position:absolute;left:13px;top:50%;translate:0 -50%;color:var(--ls-key)}
+.ls-menu .ls-action button{width:100%;padding:10px 11px 10px 47px;border-radius:14px;text-align:left;justify-content:start}
+.ls-sheet .ls-list:empty{display:none}
+/* Never set or mirror the content of the invitation field in CSS. */
+.ls-members .ls-room{display:flex;gap:11px;align-items:center;padding:2px 1px 6px}
+.ls-members .ls-room>.avatar.realm{width:42px;height:42px}
+.ls-members .ls-roomname{flex:1;min-width:0;font-size:1.02rem;font-weight:610}
+.ls-members #groupAdmission{font-size:.86rem;padding:9px 12px;color:var(--ls-key);background:var(--chip);min-height:38px}
+.ls-members .ls-invite{display:grid;grid-template-columns:minmax(0,1fr);position:relative;padding:15px;gap:9px}
+#panel .ls-members .ls-invite label{font-size:.94rem;font-weight:590;line-height:1.7}
+#panel .ls-members #code{
+ font:520 .965rem/1.5 ui-monospace,Consolas,monospace;letter-spacing:.02em;color:var(--fg);
+ height:43px;padding:9px 12px;min-width:0;margin-top:11px;background:var(--chip)
+}
+.ls-members .ls-invite .ls-reset{position:absolute;top:5px;right:7px;font-size:.84rem;background:none;color:var(--ls-key);padding:10px;min-height:40px;box-shadow:none}
+.ls-members .ls-invite .row{gap:8px}
+.ls-members .ls-invite .row button{min-height:42px;border-radius:13px;padding:9px 6px;font-size:.88rem;gap:6px}
+.ls-members .ls-invite .row .ls-icon{width:18px;height:18px}
+.ls-members .ls-security{display:grid;padding:1px 4px 2px;gap:6px}
+.ls-members .ls-security button{background:var(--chip);border-radius:13px;color:var(--ls-key);min-height:39px}
+.ls-members .ls-person{gap:11px;padding:9px 10px;min-height:60px}
+#panel .ls-members .ls-person{flex-wrap:nowrap}
+.ls-members .ls-person>.avatar{width:37px;height:37px}
+.ls-members .ls-person .grow{font-size:.94rem;font-weight:540;line-height:1.5}
+.ls-members .ls-id{font-size:.84rem;font-weight:400;color:var(--dim)}
+.ls-members .ls-person small{font-size:.8rem;letter-spacing:.03em;color:var(--ls-key)}
+#panel .ls-members .ls-person .danger{color:var(--red);font-size:.85rem;padding:6px 9px;min-height:38px}
+#panel .ls-members .ls-person .danger:hover{background:color-mix(in srgb,var(--red) 8%,transparent)}
+.ls-members>.danger{width:100%;border-radius:16px;min-height:44px}
+#panel .ls-roster .ls-filter{padding:9px 12px;margin-bottom:3px;background:var(--chip);border-radius:16px}
+.ls-roster .ls-empty{padding:10px 12px;text-align:center}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.still) .ls-sheet>div{animation:ls-compose .23s var(--ease) backwards}
+ :root:not(.still) .ls-sheet>div:nth-child(2){animation-delay:28ms}
+ :root:not(.still) .ls-sheet>div:nth-child(n+3){animation-delay:48ms}
+ :root:not(.still) .ls-start #make:before{transition:transform .45s var(--ease)}
+ :root:not(.still) .ls-start #make:hover:before{transform:scale(1.055)}
+ :root:not(.still) .ls-info .secureOption input:after{transition:transform .21s var(--ease)}
+}
+@keyframes ls-compose{from{opacity:.1;translate:0 4px}to{opacity:1;translate:0}}
+@media(pointer:coarse){#panel .ls-members .ls-person button,#panel .ls-members .ls-invite button,#panel .ls-members #groupAdmission{min-height:44px}}
+@media(max-width:405px),(max-height:540px){
+ dialog:has(#panel>.ls-sheet){--ls-pad:13px;max-height:calc(100dvh - 18px);border-radius:23px}
+ dialog:has(#panel>.ls-sheet)>header{padding:9px 11px 10px 17px}
+ #panel>.ls-sheet{gap:10px}
+ .ls-members .ls-invite{padding:12px;gap:8px}
+ .ls-members .ls-invite .ls-reset{top:2px}
+ .ls-members .ls-invite .row button{font-size:.84rem;gap:4px;padding-inline:3px}
+ .ls-members .ls-person{gap:8px;padding:7px 6px}
+ .ls-members .ls-roomname{font-size:.94rem}
+ .ls-members #groupAdmission{padding-inline:7px}
+ .ls-menu .ls-tools button{font-size:clamp(.8rem,4vw,.86rem);padding-inline:2px}
+ #panel .ls-start #make{gap:10px;padding:15px 13px;min-height:82px}
+ #panel .ls-start #make .ls-icon{width:30px;height:30px}
+ .ls-start .ls-choices button{padding:11px 13px}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+ dialog:has(#panel>.ls-sheet){--ls-row:var(--chat);--ls-key:var(--fg)}
+}
+@media(forced-colors:active){
+ #panel .ls-info .secureOption input{appearance:auto}
+ #panel .ls-info .secureOption input:after{display:none}
+}

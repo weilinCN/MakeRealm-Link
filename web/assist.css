@@ -125,3 +125,118 @@ dialog:has(.assist) header{z-index:2}
 @media(prefers-contrast:more){
  .assist :is(.assistChoices button[aria-pressed=true],select,.assistLink){outline:1px solid currentColor}
 }
+/* 2.10 · A focused drafting surface with an expandable writing palette. */
+dialog:has(.assist){width:min(536px,calc(100vw - 24px));scrollbar-width:thin}
+.assistRail,.assistSetup>.assistHero{
+ padding:13px 15px;isolation:isolate;position:relative;overflow:hidden;border-radius:22px;
+ box-shadow:var(--lens);background:linear-gradient(111deg,#ffffff20,transparent 77%),var(--chip)
+}
+.assistRail::before,.assistSetup>.assistHero::before{
+ content:'';z-index:-1;position:absolute;inset:-30% -12%;filter:blur(21px);opacity:.19;
+ background:var(--realm-art,url('/prism.webp')) 65% 59%/cover
+}
+.assistRail .assistNote strong{font-size:1.025rem}
+.assistRail .assistNote p,.assistSetup .assistHero p{font-size:.8125rem;color:var(--fg);opacity:.85}
+.assist .assistRail .assistManage{flex:none;background:var(--control);color:var(--fg);font-size:.825rem;min-height:35px;box-shadow:var(--lens)}
+.assist .assistRail .assistHero{padding:0}
+.assist .assistModes{padding:0 2px 2px}
+.assist .assistModes select{color:var(--fg);background:var(--chip)}
+.assistPlan .assistLine{margin-top:3px}
+#panel .assistPlan .assistLine label,#panel .assist .assistAnswerTitle{color:var(--fg);font-weight:590}
+.assist .assistAnswerTitle{margin-top:4px}
+.assist .assistPrefs{
+ background:var(--chip);border-radius:17px;padding:1px 12px;min-width:0;
+ transition:background .22s,box-shadow .22s
+}
+.assist .assistPrefs[open]{box-shadow:var(--lens);background:var(--active)}
+.assist .assistPrefs summary{color:var(--fg);min-height:38px}
+.assist .assistPrefs summary>span:first-child{flex:none;font-weight:560}
+.assist .assistPrefs .assistLimit{font-size:.8rem;overflow:hidden;text-overflow:ellipsis}
+.assist .assistSettings{padding:4px 1px 13px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.assist .assistGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:3px}
+#panel .assistSettings label{font-size:.8075rem;color:var(--dim);font-weight:525}
+.assistGrid label:last-child:nth-child(odd){grid-column:1/-1}
+.assistGrid select{
+ display:block;width:100%;margin-top:5px;min-height:38px;padding:7px 10px;border-radius:13px;
+ font:inherit;font-size:.865rem;color:var(--fg);cursor:pointer;white-space:nowrap;
+ text-overflow:ellipsis;border:1px solid var(--hairline);background:var(--control)
+}
+.assistGrid option{background:Canvas;color:CanvasText}
+#panel .assist #replyCustom{min-height:59px;font-size:.89rem;border-radius:13px;padding:10px 12px;background:var(--control)}
+.assistSave{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:2px}
+.assistSave span{font-size:.76rem;line-height:1.53;color:var(--dim)}
+.assistSave #saveReplyPrefs{flex:none;background:var(--control);box-shadow:var(--lens);font-size:.83rem;min-height:35px;padding-inline:14px;border-radius:20px}
+.assistSave #saveReplyPrefs:enabled:hover,.assistGrid select:enabled:hover{background:var(--panel)}
+.assist .assistPrefs+.assistCheck{margin-top:1px}
+.assist .assistGuidelines:not(.assistPrefs) summary{padding-inline:5px}
+.assist .assistButtons>*{transition:background-color .2s,box-shadow .2s,transform .27s var(--ease)}
+.assist .assistButtons button:enabled:active{transform:scale(.978)}
+#panel .assist #assistSummary{font-size:.9rem;font-variant-numeric:tabular-nums;line-height:1.58}
+.assist .assistConsent{overflow-wrap:anywhere}
+.assist .assistConsent:has(input:checked){box-shadow:inset 0 0 0 1px var(--accent)}
+@media(max-width:570px),(pointer:coarse){
+ .assistRail,.assistSetup>.assistHero{padding:12px}
+ .assistRail .assistNote strong{font-size:.9375rem}
+ .assist .assistPrefs summary,.assistGrid select,.assistSave #saveReplyPrefs,.assist .assistRail .assistManage{min-height:43px}
+ .assist .assistPrefs summary{padding-block:7px}
+ .assistGrid select{padding:6px}
+}
+@media(max-width:390px){
+ .assistRail .assistNote p{font-size:.78rem}
+ .assist .assistPrefs{padding-inline:9px}
+ .assist .assistPrefs .assistLimit{font-size:.74rem}
+ .assist .assistGrid{gap:9px 7px}
+ .assistGrid select{font-size:.82rem}
+ .assist .assistRail .assistManage{padding-inline:9px}
+}
+@media(prefers-reduced-motion:reduce){
+ .assist .assistButtons>*,.assist .assistPrefs,.assist .assistChoices::before,.assistGuidelines summary:before{transition:none}
+ .assist .assistButtons button:enabled:active{transform:none}
+}
+/* On wide screens the task stays alongside its editable draft. */
+.assistWorkspace,.assistRequest,.assistResult{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
+.assistRequest{align-content:start}
+.assistResult{align-content:stretch;grid-template-rows:auto 1fr auto auto}
+.assistChat #accept,.assistRail #pairByPrompt{font-size:.92rem;padding:9px 14px;min-height:44px}
+.assist .assistAnswerTitle{display:flex;align-items:center;gap:7px}
+.assistAnswerTitle span{display:flex}
+.assistAnswerTitle svg{width:17px;height:17px}
+.assistRail #pairByPrompt{flex:none;font-size:.86rem}
+@media(min-width:864px){
+ dialog:has(.assistWorkspace){width:min(856px,calc(100vw - 40px))}
+ .assistWorkspace{grid-template-columns:minmax(0,1.07fr) minmax(0,1fr);gap:20px;margin-top:7px}
+ .assistRail .assistHero{margin-right:auto}
+ .assistRail .assistNote strong{font-size:1.09rem}
+ .assist .assistRail .assistManage,.assistRail #pairByPrompt{min-height:39px;padding-inline:16px}
+ .assistResult{
+  align-self:start;position:sticky;top:75px;gap:13px;
+  padding:16px;height:100%;min-height:305px;max-height:min(72dvh,586px);border-radius:23px;
+  background:linear-gradient(140deg,var(--active),var(--chip));box-shadow:var(--lens)
+ }
+ .assist .assistResult .assistAnswerTitle{border-top:none;padding:1px 2px;margin:0;font-size:.98rem}
+ #panel .assistResult #prompt{
+  min-height:124px;height:100%;font-size:1rem;line-height:1.67;field-sizing:fixed;
+  max-height:440px;border-color:var(--hairline);background:var(--control)
+ }
+ .assistResult .assistHint{padding-inline:3px;min-height:2.8em;text-wrap:pretty}
+ .assistRequest .assistModes{min-height:42px}
+ .assistRequest .assistLine{margin-top:2px}
+}
+@media(max-width:863px){
+ .assistRail{flex-wrap:wrap}
+ .assistRail .assistHero{flex:1}
+ .assistRail #pairByPrompt{width:100%}
+}
+@media(max-width:390px){
+ .assist .assistPrefs .assistLimit{font-size:.74rem;letter-spacing:-.025em}
+ .assistGrid label:nth-child(n+3){grid-column:1/-1}
+}
+@supports (interpolate-size:allow-keywords){
+ @media(prefers-reduced-motion:no-preference){
+  :root:not(.still) .assist .assistGuidelines::details-content{
+   interpolate-size:allow-keywords;overflow:clip;block-size:0;
+   transition:block-size .24s var(--ease),content-visibility .24s allow-discrete
+  }
+  :root:not(.still) .assist .assistGuidelines[open]::details-content{block-size:auto}
+ }
+}

@@ -74,6 +74,25 @@ CREATE TABLE IF NOT EXISTS message_agents (
   PRIMARY KEY (rid,uid,nonce),
   CHECK ((agentId IS NULL) <> (mentionId IS NULL))
 );
+CREATE TABLE IF NOT EXISTS hub_projects (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ uid INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL,
+ color INTEGER NOT NULL, room_ids TEXT NOT NULL, archived INTEGER NOT NULL, updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hub_project_owner ON hub_projects(uid,updated);
+CREATE TABLE IF NOT EXISTS hub_posts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ uid INTEGER NOT NULL, nonce TEXT NOT NULL, parent INTEGER,
+ author TEXT NOT NULL, agent INTEGER, agent_name TEXT,
+ title TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL,
+ removed INTEGER NOT NULL DEFAULT 0, UNIQUE(uid,nonce)
+);
+CREATE INDEX IF NOT EXISTS hub_feed ON hub_posts(parent,removed,id);
+CREATE INDEX IF NOT EXISTS hub_by_user ON hub_posts(uid,created);
+CREATE TABLE IF NOT EXISTS hub_feedback (
+ uid INTEGER NOT NULL, pid INTEGER NOT NULL, reported INTEGER NOT NULL, created INTEGER NOT NULL,
+ PRIMARY KEY(uid,pid)
+);
 """
 
 
@@ -331,6 +350,53 @@ def agent_device(req, uid, rid, create=False):
         raw = secrets.token_hex(32)
     digest = hashlib.sha256(f'mrl-agent-v1/{uid}/{rid}/{raw}'.encode()).hexdigest()
     return digest, key, raw if issue else None
+
+
+def hub_id(value):
+    if type(value) is not int or value < 1 or value > 9007199254740991:
+        raise Problem('编号无效')
+    return value
+
+
+def hub_text(value, length, label, optional=False, lines=False):
+    if not isinstance(value, str):
+        raise Problem('请检查' + label)
+    text = unicodedata.normalize('NFC', value).replace('\r\n', '\n').replace('\r', '\n').strip()
+    allowed = '\u200c\u200d' + ('\n\t' if lines else '')
+    if ((not optional and not text) or len(text) > length or
+            any(unicodedata.category(c) in ('Cc', 'Cs', 'Cf', 'Zl', 'Zp') and c not in allowed for c in text)
+            or (text and not any(unicodedata.category(c)[0] not in 'CMZ' for c in text))):
+        raise Problem(f'{label}最多 {length} 个字符，请检查内容')
+    return text
+
+
+def check_public(*values):
+    # Catch common accidental pastes, not a guarantee against disclosure.
+    for raw in values:
+        text = unquote(unquote(unicodedata.normalize('NFKC', raw))).replace('\u200c', '').replace('\u200d', '')
+        if (re.search(r'#join=|/connect[#?]|MRL1\.[\w-]{30}|sk-[\w-]{16}',
+                      ''.join(text.split()), re.I | re.ASCII) or
+                re.search(r'(?<![a-z0-9_-])(?:[a-f0-9]{16}|[a-f0-9]{24}|[a-f0-9]{64}|[a-z0-9_-]{43}|'
+                          r'[a-f0-9]{5}(?:-[a-f0-9]{5}){7})(?![a-z0-9_-])', text, re.I | re.ASCII)):
+            raise Problem('请移除邀请、配对链接或疑似密钥，检查署名和正文后再发布')
+
+
+HUB_LIST = """
+    SELECT p.id,p.title,p.body,p.author,p.agent_name,p.created,p.uid=? mine,
+      (SELECT COUNT(*) FROM hub_posts r WHERE r.parent=p.id AND r.removed=0 AND NOT EXISTS
+       (SELECT 1 FROM hub_feedback f WHERE f.uid=? AND f.pid=r.id)) replies
+    FROM hub_posts p WHERE p.removed=0 AND NOT EXISTS
+      (SELECT 1 FROM hub_feedback f WHERE f.uid=? AND f.pid=p.id)
+"""
+
+
+def public_post(row):
+    post = dict(id=row['id'], title=row['title'], body=row['body'], author=row['author'],
+                mine=bool(row['mine']), created=row['created'], replies=row['replies'])
+    if row['agent_name']:
+        post['agentName'] = row['agent_name']
+    return post
+
 
 
 class Chat:
@@ -729,6 +795,153 @@ class Chat:
                               samesite='Strict', path='/')
         return result
 
+    async def hub(self, req):
+        data = await payload(req, 16384) if req.method == 'POST' else None
+        uid = self.auth(req)
+        if data is not None:
+            self.limit(('hub', uid), 60)
+        with self.db:
+            if req.path == '/api/hub/projects':
+                result = self.hub_projects(uid, data)
+            elif data is None:
+                result = self.hub_feed(uid, req.query)
+            elif data.get('op') == 'publish':
+                result = self.hub_publish(req, uid, data)
+            else:
+                result = self.hub_moderate(uid, data)
+        return web.json_response(result)
+
+    def hub_projects(self, uid, data):
+        result = {}
+        if data is not None:
+            if data.get('op') == 'delete':
+                if not self.sql('DELETE FROM hub_projects WHERE id=? AND uid=?',
+                                (hub_id(data.get('id')), uid)).rowcount:
+                    raise Problem('项目不存在或无权操作', 404)
+            elif data.get('op') == 'save':
+                name = hub_text(data.get('name'), 48, '项目名称')
+                desc = hub_text(data.get('description', ''), 280, '项目描述', True, True)
+                color, archived = data.get('color', 0), data.get('archived', False)
+                if type(color) is not int or not 0 <= color <= 4 or type(archived) is not bool:
+                    raise Problem('请检查颜色和归档状态')
+                rooms = data.get('rooms', [])
+                if not isinstance(rooms, list) or len(rooms) > 64 or len(set(map(hub_id, rooms))) != len(rooms):
+                    raise Problem('请选择最多 64 个不同的群聊')
+                linked = json.dumps(rooms)
+                eligible = """NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS
+                             (SELECT 1 FROM members m WHERE m.rid=j.value AND m.uid=?))"""
+                values = (name, desc, color, linked, archived, int(time.time()*1000))
+                if data.get('id') is None:
+                    row = self.sql('INSERT INTO hub_projects(uid,name,description,color,room_ids,archived,updated) '
+                                   'SELECT ?,?,?,?,?,?,? WHERE ' + eligible +
+                                   ' AND (SELECT COUNT(*) FROM hub_projects WHERE uid=?)<100 RETURNING id',
+                                   (uid, *values, linked, uid, uid)).fetchone()
+                else:
+                    row = self.sql('UPDATE hub_projects SET name=?,description=?,color=?,room_ids=?,archived=?,'
+                                   'updated=MAX(updated+1,?) WHERE id=? AND uid=? AND ' + eligible + ' RETURNING id',
+                                   (*values, hub_id(data['id']), uid, linked, uid)).fetchone()
+                if not row:
+                    raise Problem('请检查项目和群聊权限，每人最多可保存 100 个项目', 403)
+                result['savedId'] = row['id']
+            else:
+                raise Problem('项目操作无效')
+        rows = self.sql("""
+            SELECT p.id,p.name,p.description,p.color,p.archived,p.updated,
+              (SELECT json_group_array(value) FROM (SELECT j.value FROM json_each(p.room_ids) j
+               JOIN members m ON m.uid=p.uid AND m.rid=j.value ORDER BY j.key)) rooms
+            FROM hub_projects p WHERE p.uid=? ORDER BY p.archived,p.updated DESC,p.id DESC
+        """, (uid,))
+        result['projects'] = [dict(dict(r), archived=bool(r['archived']), rooms=json.loads(r['rooms'])) for r in rows]
+        return result
+
+    def hub_feed(self, uid, query):
+        if 'thread' in query:
+            target = hub_id(number(query['thread']))
+            params = (uid, uid, uid, target)
+            head = self.sql(HUB_LIST + ' AND p.id=? AND p.parent IS NULL', params).fetchone()
+            if not head:
+                raise Problem('主题不可用', 404)
+            rows = self.sql(HUB_LIST + ' AND p.parent=? ORDER BY p.id LIMIT 100', params)
+            return dict(post=public_post(head), replies=[public_post(row) for row in rows])
+        cursor = query.get('before')
+        before = 9007199254740991 if not cursor or cursor == '0' else hub_id(number(cursor))
+        mine = query.get('mine') == '1'
+        rows = self.sql(HUB_LIST + ' AND p.parent IS NULL AND p.id<? ' + ('AND p.uid=? ' if mine else '') +
+                        'ORDER BY p.id DESC LIMIT 21', (uid, uid, uid, before) + ((uid,) if mine else ())).fetchall()
+        return dict(posts=[public_post(row) for row in rows[:20]], more=len(rows) > 20)
+
+    def hub_publish(self, req, uid, data):
+        if data.get('confirm') is not True:
+            raise Problem('请确认署名和内容对所有已登录用户公开', 403)
+        parent = hub_id(data['parent']) if data.get('parent') is not None else None
+        agent = hub_id(data['agentId']) if data.get('agentId') is not None else None
+        if (agent is None) != (data.get('room') is None):
+            raise Problem('请检查 AI 所属群聊')
+        title = hub_text(data.get('title', ''), 80, '标题', bool(parent))
+        body = hub_text(data.get('body'), 2000, '正文', False, True)
+        nonce = field(data, 'nonce')
+        if not re.fullmatch(r'[-a-zA-Z0-9_.]{1,100}', nonce):
+            raise Problem('发布编号无效')
+        now = int(time.time()*1000)
+        profile = self.sql('SELECT u.username,p.display_name FROM users u LEFT JOIN user_profiles p ON p.uid=u.id '
+                           'WHERE u.id=?', (uid,)).fetchone()
+        author = (profile['display_name'] or '').strip() or profile['username']
+        agent_name = None
+        if agent:
+            rid = hub_id(data['room'])
+            proof = agent_device(req, uid, rid)[0]
+            actor = self.sql('SELECT a.name FROM room_agents a JOIN members m ON m.uid=a.owner AND m.rid=a.rid '
+                             'WHERE a.id=? AND a.owner=? AND a.rid=? AND a.device=?',
+                             (agent, uid, rid, proof)).fetchone()
+            if not actor or self.ai_policy(rid) == 'off':
+                raise Problem('请检查 AI、群聊和本机授权', 403)
+            agent_name = actor['name']
+        check_public(author, agent_name or '', title, body)
+        old = self.sql('SELECT * FROM hub_posts WHERE uid=? AND nonce=?', (uid, nonce)).fetchone()
+        if old:
+            if (old['removed'] or (old['parent'], old['agent'], old['title'], old['body'])
+                    != (parent, agent, title, body)):
+                raise Problem('发布编号已使用，请刷新后检查', 409)
+            return dict(id=old['id'], thread=parent or old['id'])
+        if parent:
+            post = self.sql(HUB_LIST + ' AND p.id=? AND p.parent IS NULL', (uid, uid, uid, parent)).fetchone()
+            if not post:
+                raise Problem('主题不可用', 404)
+            if self.sql('SELECT count(*) FROM hub_posts WHERE parent=? AND removed=0', (parent,)).fetchone()[0] >= 100:
+                raise Problem('本主题已达到 100 条回复', 409)
+        count = self.sql('SELECT COUNT(*) FROM hub_posts WHERE uid=? AND created>?', (uid, now-60000)).fetchone()[0]
+        if count >= 15:
+            raise Problem('发布过于频繁，请稍后再试', 429)
+        pid = self.sql('INSERT INTO hub_posts(uid,nonce,parent,author,agent,agent_name,title,body,created) '
+                       'VALUES(?,?,?,?,?,?,?,?,?)', (uid, nonce, parent, author, agent, agent_name, title, body, now)).lastrowid
+        return dict(id=pid, thread=parent or pid)
+
+    def hub_moderate(self, uid, data):
+        pid = hub_id(data.get('id'))
+        op = data.get('op')
+        if op == 'remove':
+            # Reserve the nonce after withdrawal, erase both the content and byline.
+            removed = self.sql("""
+                UPDATE hub_posts SET removed=1,title='',body='',author='',agent=NULL,agent_name=NULL
+                WHERE (id=? AND uid=?) OR (parent=? AND EXISTS
+                  (SELECT 1 FROM hub_posts h WHERE h.id=? AND h.uid=? AND h.parent IS NULL))
+            """, (pid, uid, pid, pid, uid))
+            if not removed.rowcount:
+                raise Problem('只能撤回自己的内容', 403)
+        elif op in ('hide', 'report'):
+            feedback = self.sql("""
+                INSERT INTO hub_feedback(uid,pid,reported,created)
+                SELECT ?,p.id,?,? FROM hub_posts p WHERE p.id=? AND p.uid<>? AND p.removed=0
+                  AND (p.parent IS NULL OR EXISTS(SELECT 1 FROM hub_posts t WHERE t.id=p.parent AND t.removed=0
+                    AND NOT EXISTS (SELECT 1 FROM hub_feedback f WHERE f.uid=? AND f.pid=t.id)))
+                ON CONFLICT(uid,pid) DO UPDATE SET reported=MAX(reported,excluded.reported)
+            """, (uid, op == 'report', int(time.time()*1000), pid, uid, uid))
+            if not feedback.rowcount:
+                raise Problem('内容不可用', 404)
+        else:
+            raise Problem('操作无效')
+        return {'ok': True}
+
     async def history(self, req):
         rid = self.room(req, self.auth(req))['id']
         after = 'after' in req.query
@@ -897,10 +1110,14 @@ def create_app(data=None, webroot=None):
         web.post('/api/rooms/{rid}/{op:rotate|remove|leave}', chat.change),
         web.get('/api/rooms/{rid}/agents', chat.agents),
         web.post('/api/rooms/{rid}/agents', chat.agents),
+        web.get('/api/hub/projects', chat.hub), web.post('/api/hub/projects', chat.hub),
+        web.get('/api/hub/posts', chat.hub), web.post('/api/hub/posts', chat.hub),
         web.get('/api/rooms/{rid}/messages', chat.history),
         web.post('/api/rooms/{rid}/messages', chat.send),
         web.get('/api/files/{mid}', chat.download), web.get('/{asset}', chat.static),
     ])
+    import access_board
+    access_board.mount(app, chat, payload, Problem, check_public)
     return app
 
 

@@ -158,10 +158,12 @@ async function pair(client,op,data,status=200){
   return payload;
 }
 const ended=state=>assert.deepEqual(state,{phase:'ended',expires:0});
-async function link(){
+const version="1.0";
+async function link(accept=true){
   const {id,invite}=await pair(b,'start',{room});
   const {pass,code}=await pair(visitor,'claim',{invite});
   await pair(b,'approve',{id,agent,code});
+  if(accept)await pair(visitor,'accept',{pass,version});
   return {id,pass};
 }
 
@@ -175,6 +177,7 @@ await pair(visitor,'claim',{invite:offer.invite},410);
 const approval={id:offer.id,agent,code:peer.code};
 const read={pass:peer.pass},status={id:offer.id},ask={...status,agent,box:question};
 assert.equal((await pair(visitor,'check',read)).phase,'waiting');
+await pair(visitor,'accept',{...read,version},409);
 await pair(b,'ask',ask,409);
 await pair(b,'approve',{...approval,code:'000000'},403);
 await pair(b,'approve',{...approval,agent:ordinary},403);
@@ -182,11 +185,22 @@ await pair({session:b.session},'approve',approval,403);
 ended(await pair(b2,'approve',approval)); // same owner, another session
 await pair(b,'approve',approval);
 await pair(b,'approve',approval,403);
+for(const view of [await pair(visitor,'check',read),await pair(b,'status',status)]){
+  assert.equal(view.phase,'protocol');
+  assert.equal(view.version,version);
+  assert.equal(view.box,undefined)
+}
+await pair(b,'ask',ask,409);
+await pair(visitor,'answer',{...read,task:'0'.repeat(64),box:answer},409);
+await pair(visitor,'accept',{...read,version:'stale'},409);
+assert.equal((await pair(b,'status',status)).phase,'protocol');
+assert.equal((await pair(visitor,'accept',{...read,version})).ok,true);
 assert.equal((await pair(visitor,'check',read)).phase,'ready');
 await pair(visitor,'ask',{...read,...ask},401);
 await pair(b,'ask',{...ask,agent:ordinary},409);
 await pair(b,'ask',{...ask,box:'x'.repeat(44001)},400);
 const {task}=await pair(b,'ask',ask);
+await pair(visitor,'accept',{...read,version});
 await pair(b,'ask',ask,409);
 const inbound=await pair(visitor,'check',read);
 assert.equal(inbound.task,task);
@@ -214,6 +228,22 @@ await pair(visitor,'stop',read);
 ended(await pair(b,'status',status));
 ended(await pair(visitor,'check',read));
 
+const declined=await link(false);
+await pair(visitor,'stop',{pass:declined.pass});
+ended(await pair(b,'status',{id:declined.id}));
+ended(await pair(visitor,'accept',{pass:declined.pass,version}));
+// Existing questions must not resurface after an upgrade, even after consent.
+const stale=await link(),fromVisitor={pass:stale.pass};
+const prior=await pair(b,'ask',{...ask,id:stale.id});
+sql.prepare('UPDATE link_pairings SET protocol=NULL WHERE id=?').run(stale.id);
+const blocked=await pair(visitor,'check',fromVisitor);
+assert.equal(blocked.phase,'protocol');
+assert.equal(blocked.box,undefined);
+await pair(visitor,'answer',{...fromVisitor,task:prior.task,box:answer},409);
+await pair(visitor,'accept',{...fromVisitor,version});
+assert.equal((await pair(visitor,'check',fromVisitor)).phase,'ready');
+await pair(visitor,'answer',{...fromVisitor,task:prior.task,box:answer},409);
+await pair(visitor,'stop',fromVisitor);
 const cancelled=await link();
 await pair(b,'ask',{...ask,id:cancelled.id});
 await pair(b,'cancel',{id:cancelled.id});

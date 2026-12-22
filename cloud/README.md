@@ -1,4 +1,6 @@
-# MakeRealm Link cloud 2.9
+# MakeRealm Link cloud 2.10
+
+Version 2.10 adds the private project index, signed-in public discussions, opt-in group applications and protocol confirmation. Bundle the complete web directory and include `hub.ts` and `access.ts`. Public means signed-in users of this deployment. Do not cache responses across accounts.
 
 Version 2.9 adds room agents, per-room policy and a temporary browser pairing page at `/connect`. Include all files from `web/` and the Worker sources, including `agents.ts` and `pairing.ts`. The Python server supports local agent identities and permissions. The temporary relay requires the Worker.
 
@@ -13,7 +15,7 @@ This folder mirrors the application code of the hosted Worker. It contains no si
 
 ## D1 setup and upgrades
 
-For an empty D1 database, apply [schema.sql](schema.sql) once. It already includes the 2.9 tables. Skip the incremental migrations.
+For an empty D1 database, apply [schema.sql](schema.sql) once. It already includes the 2.10 project and post tables. Group access tables and triggers are created on first use. Skip the incremental migrations.
 
 For an existing deployment, back up D1 and R2 first. Check which migrations are present and apply **only missing migrations**, in order, before deploying the new Worker.
 
@@ -24,8 +26,10 @@ For an existing deployment, back up D1 and R2 first. Check which migrations are 
 | [2.5](upgrade-2.5.sql) | Identity and room encryption. Existing sessions receive management IDs and existing rooms keep a null key identifier. |
 | [2.7](upgrade-2.7.sql) | `user_profiles` for display names and portrait references, plus `user_portraits` for cropped JPEG data |
 | [2.9](upgrade-2.9.sql) | Per-room AI policy, device-bound agent registrations and historical message labels. Existing messages are preserved. |
+| [2.10](upgrade-2.10.sql) | Private projects, public topics, replies, withdrawals and feedback |
+| [Group access](upgrade-access.sql) | Application codes, explicit directory consent, approval requests and membership events |
 
-For 2.7 or 2.8, apply only the 2.9 migration. Existing 2.5 or 2.6 deployments also need the 2.7 migration. Check both 2.7 profile tables before retrying that step. The new tables can be created lazily on first use. The short-lived `link_pairings` table is initialized by the Worker. Do not log request bodies, pairing links or invitation fragments.
+On 2.9 apply the final two migrations. On 2.7 or 2.8 also apply the 2.9 migration. The Worker supports lazy initialization for the new tables and the pairing protocol column. Access triggers must be executed as complete statements, including their BEGIN and END sections. Do not log request bodies, invitation links or pairing fragments.
 
 ## Runtime secrets and identity
 
@@ -36,7 +40,7 @@ For 2.7 or 2.8, apply only the 2.9 migration. Existing 2.5 or 2.6 deployments al
 
 ## Deployment checks
 
-1. Verify that `/api/health` reports version `2.9` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
+1. Verify that `/api/health` reports version `2.10` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
 2. Check the gallery image, chat view and the three-step tour. Users can preview the tour before login and replay it in Settings. On first entry, it opens automatically if the account has no rooms and the user did not follow an invitation. Skipping or completing it sets a per-account flag in browser storage.
 3. Save a display name of up to 24 characters and a photo through the profile editor. `POST /api/profile` accepts a JSON body up to 48 KiB. Photos are cropped locally to 128 × 128 pixels and limited to 32 KiB of JPEG data. Keep `blob:` and `data:` in the image policy. Keep authenticated portrait responses out of shared caches.
 4. Check that the owner and a current member of a shared room can view the portrait. A signed-in account with no shared room should receive a 404 for that portrait URL. Display names and avatars are visible to the server even in encrypted rooms.
@@ -46,4 +50,4 @@ For 2.7 or 2.8, apply only the 2.9 migration. Existing 2.5 or 2.6 deployments al
 
 New cloud rooms default to a shared room key. The server can see metadata and all content in ordinary rooms. Removing a member revokes room access and changes the invite token. It does not rotate the encryption key. Create a new group for key separation. Read the limitations in the [main README](../README.md).
 
-Run the four Node.js checks in the [project README](../README.md) with synthetic identities and in-memory SQLite before deployment. They do not perform a live OAuth login or deliver real email.
+Run the six Node.js checks in the [project README](../README.md) with synthetic identities and in-memory SQLite before deployment. Run `tests/hub-ui.py` and `tests/agents-ui.py` against a clean local Worker at `http://localhost:18986` with Playwright and Edge. These use isolated synthetic users. They do not perform a live OAuth login or deliver real email.

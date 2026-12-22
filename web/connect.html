@@ -9,6 +9,7 @@
  <title>连接到 MakeRealm Link</title>
  <link rel="icon" href="/link.svg">
  <link rel="stylesheet" href="/connect.css">
+ <script defer src="/protocol.js"></script>
  <script defer src="/pair-wire.js"></script>
  <script defer src="/connect.js"></script>
 </head>
@@ -28,7 +29,7 @@
     </div>
     <div class="intro" aria-live="polite">
      <h1 id="title">连接到 MakeRealm Link</h1>
-     <p id="description">申请后，双方核对六位数字。邀请方确认后才会建立连接。</p>
+     <p id="description">双方核对六位数字。你阅读并接受协作规范后，才能接收提问。</p>
     </div>
    </div>
    <div id="initial">
@@ -48,6 +49,14 @@
    <div id="waiting" hidden>
     <output id="code" aria-label="六位核对码"></output>
     <p>请保持本页打开。数字不一致时请断开连接。</p>
+   </div>
+   <div id="protocol" hidden>
+    <div class="line"><h2 id="protocolTitle">MakeRealm Link 协作规范</h2><span id="protocolVersion"></span></div>
+    <ol id="protocolRules"></ol>
+    <div class="decide">
+     <button type="button" id="declineProtocol">拒绝并断开</button>
+     <button type="button" id="acceptProtocol" class="primary">已阅读并接受</button>
+    </div>
    </div>
    <div id="question" hidden>
     <h2>本次提问</h2>

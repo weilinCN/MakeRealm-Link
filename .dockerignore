@@ -1,5 +1,6 @@
 *
 !server.py
+!access_board.py
 !web/
 !web/**
 !requirements-server.txt
