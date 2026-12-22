@@ -1,6 +1,6 @@
 'use strict';
 // A roster entry identifies an owner + device. It is not a model credential.
-// Paired capabilities exist in this tab only. Only opted-in pairings can receive structured @ requests.
+// Temporary grants are tab-scoped. Only the original device can restore durable ones. Only opted-in pairings can receive structured @ requests.
 window.LinkAgents=(()=>{
  const links=new Map(),delay=ms=>new Promise(r=>setTimeout(r,ms));
  const services={codex:'Codex',openai:'OpenAI',deepseek:'DeepSeek',paired:'提示词配对'};
@@ -27,25 +27,27 @@ window.LinkAgents=(()=>{
   const current=scope(),data=await api('rooms/'+active.id+'/agents',body);
   if(!current()||!Object.hasOwn(modes,data?.policy)||!Array.isArray(data.agents))throw Error('请重新确认本群权限');
   for(const [id,v] of links){
-   if(v.room===active.id&&(data.policy==='off'||!data.agents.some(a=>a.id===id&&a.mineHere)))links.delete(id)
+   if(v.room===active.id&&(data.policy==='off'||!data.agents.some(a=>a.id===id&&a.mineHere)))keeper.expire(id,v)
   }
   return data
  }
  const relay=(name,body)=>api('pair/'+name,body);
+ const keeper=LinkKeep.bind(links,relay);
  const accepted=d=>d.version===LinkProtocol.version&&['ready','answered','question'].includes(d.phase);
  async function status(){
   const current=scope(),rid=active?.id;
+  await keeper.ready();
   let local={codex:false,openai:false,deepseek:false};
   if(bridge())try{local=await desktop().agent_status(me.id)||local}catch{}
   const pairedIds=[];
   if(current())await Promise.all(Array.from(links,async([key,v])=>{
    if(v.room!==rid||v.session!==agentSession)return;
-   if(v.expires<=Date.now()){links.delete(key);return}
+   if(!v.persistent&&v.expires<=Date.now()){keeper.expire(key,v);return}
    try{
     const d=await relay('status',{id:v.id});
     if(!current()||links.get(key)!==v)return;
-    if(d.phase==='ended'){links.delete(key);return}
-    v.accepted=accepted(d);
+    if(d.phase==='ended'){keeper.expire(key,v);return}
+    v.expires=d.expires;v.restoring=false;v.accepted=accepted(d);v.online=d.online===true;v.lost=false;
     if(d.online!==false&&v.accepted)pairedIds.push(key)
    }catch{}
   }));
@@ -58,14 +60,31 @@ window.LinkAgents=(()=>{
   if(a.provider==='paired')id.querySelector('p').append(' · '+describe(a));
   cell.append(badge,id);return cell
  }
+ function offlineControls(box,room){
+  if(!room)return;
+  for(const [id,v] of links){
+   if(v.room!==room.id||!v.persistent)continue;
+   const stop=action('断开 '+(v.name||'本群助理'),async()=>{
+    await keeper.disconnect(id,v);stop.remove()
+   },'pairDisconnect-'+id,'secondary');
+   box.append(stop)
+  }
+ }
+ function pairCaption(caption,v){
+  const online=v.accepted&&v.online&&!v.lost;
+  const state=v.restoring||v.lost?'正在重连':!v.accepted?'等待确认规范 v'+LinkProtocol.version:online?'在线':'等待配对端上线';
+  caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期 · '+state:online?'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟':state);
+  if(v.notice)caption.append(' · '+v.notice)
+ }
  async function center(){
   if(!me)return;
   const {box,alive}=view('我的助理与权限');
   const room=active;
   box.append(note('正在核对助理与权限…'));
+  if(!navigator.onLine){box.replaceChildren(note('网络已断开，恢复后会自动重试。'),button('重新检查',center));offlineControls(box,room);return}
   let roster,ready;
   try{[roster,ready]=await Promise.all([room?load():null,status()])}
-  catch(e){if(alive())box.replaceChildren(note(e.message),button('重新检查',center));return}
+  catch(e){if(alive()){box.replaceChildren(note(e.message),button('重新检查',center));offlineControls(box,room)}return}
   if(!alive())return;
   const locked=roster?.policy==='off';
   box.classList.add('agentCenter');
@@ -97,15 +116,12 @@ window.LinkAgents=(()=>{
     const cell=label(a);
     if(a.provider==='paired'&&a.mineHere){
      const v=links.get(a.id),caption=cell.querySelector('p');
-     const live=ready.pairedIds.includes(a.id);
-     caption.textContent=live?LinkReply.label(v.replyMode)+' · 约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟':
-      v?(v.accepted?'等待配对端上线':'等待确认规范 v'+LinkProtocol.version):'未连接 · 此设备';
-     if(v?.notice)caption.append(' · '+v.notice);
+     caption.dataset.pairAgent=String(a.id);
+     if(v)pairCaption(caption,v);else caption.textContent='未连接 · 此设备';
      if(!locked)cell.append(button(v?'修改并重连':'重连',()=>pair(a),'pairReconnect-'+a.id,'agentText'));
      if(v)cell.append(action('断开',async()=>{
       if(links.get(a.id)!==v)return center();
-      links.delete(a.id);
-      try{await relay('cancel',{id:v.id})}finally{if(alive())center()}
+      await keeper.disconnect(a.id,v);if(alive())center()
      },'pairDisconnect-'+a.id,'agentText'))
     }else if(a.mineHere&&!ready[a.provider])cell.querySelector('p').append(' · 未就绪');
     if(!locked)cell.append(button('@',()=>mention(a),'','agentText'));
@@ -260,13 +276,13 @@ window.LinkAgents=(()=>{
   const details=el('details','','agentRules');
   details.append(el('summary','已提供给对方的规范  ·  v'+LinkProtocol.version),el('p',LinkProtocol.text(),'agentNote'));
   const stop=action('断开连接',async()=>{
-   await relay('cancel',{id});finish()
+   await keeper.disconnect(agent,link);finish()
   },'pairDisconnect','agentText');
   let done=false;
   function finish(){
    if(done)return;
    done=true;
-   if(links.get(agent)===link)links.delete(agent);
+   if(links.get(agent)===link)keeper.expire(agent,link);
    if(alive())box.replaceChildren(note('配对已结束。没有发送问题，也不会自动重新连接。'),button('查看我的助理',center))
   }
   box.replaceChildren(head,details,stop);dlg.scrollTop=0;
@@ -277,13 +293,13 @@ window.LinkAgents=(()=>{
     const d=await relay('status',{id});
     if(!alive()||done||links.get(agent)!==link)return;
     if(d.phase==='ended')return finish();
-    if(!accepted(d)||d.replyMode!==link.replyMode){
+    if(!accepted(d)||d.replyMode!==link.replyMode||!!d.persistent!==link.persistent){
      line.textContent=d.version===LinkProtocol.version?'已核对配对码。对方接受规范前，无法提问或返回草稿。':'双方版本不同，请更新后重新配对。';
      continue
     }
-    link.accepted=true;
+    link.expires=d.expires;link.accepted=true;link.online=d.online===true;
     const ready=el('div','','agentHero');
-    ready.append(el('span','规范 v'+d.version+' 已接受','agentStage'),el('strong',displayName+' 已连接'),note(LinkReply.label(link.replyMode)+'。'+(LinkReply.automatic(link.replyMode)?'请保持双方页面打开。下面的手动提问仍只返回草稿。':'你可以选择问题并审核草稿。')));
+    ready.append(el('span','规范 v'+d.version+' 已接受','agentStage'),el('strong',displayName+' 已连接'),note((link.persistent?'已在此设备保存长期连接。':'')+LinkReply.label(link.replyMode)+'。'+(LinkReply.automatic(link.replyMode)?'请保持双方页面打开。下面的手动提问仍只返回草稿。':'你可以选择问题并审核草稿。')));
     box.replaceChildren(ready,button('开始提问',()=>Assist.open(null,'',agent),'pairAsk','primary'),button('查看我的助理',center));
     dlg.scrollTop=0;return
    }catch{line.textContent='正在重新检查确认状态。当前不能提问。'}
@@ -295,21 +311,20 @@ window.LinkAgents=(()=>{
   if(!active||!cloud||!crypto.subtle)return toast('请在公网版打开群聊后配对');
   const {box,alive}=view('连接设置');
   const previous=existing&&links.get(existing.id);
-  LinkReply.configure(box,existing,previous,async(mode,lengthHint)=>{
+  LinkReply.configure(box,existing,previous,async(mode,lengthHint,persistent)=>{
    const roster=await load();
    if(!alive())return;
    if(roster.policy==='off')throw Error('群主已关闭 AI 参与');
    if(existing&&!roster.agents.some(a=>a.id===existing.id&&a.mineHere))throw Error('请重新选择助理');
    if(previous){
     if(links.get(existing.id)!==previous)return center();
-    links.delete(existing.id);
-    try{await relay('cancel',{id:previous.id})}
+    try{if(!await keeper.disconnect(existing.id,previous))throw Error()}
     catch{if(alive())box.replaceChildren(note('本机已暂停，未能确认旧连接已断开。请检查网络后重试。'),button('重试',()=>pair(existing)));return}
    }
-   if(alive())return invite(existing,mode,lengthHint)
+   if(alive())return invite(existing,mode,lengthHint,persistent)
   },center,initial)
  }
- async function invite(existing,replyMode,lengthHint){
+ async function invite(existing,replyMode,lengthHint,persistent){
   if(!active||!cloud||!crypto.subtle)return toast('请在公网版打开群聊后配对');
   const {box,alive}=view('用提示词自动连接');
   const current=scope(),rid=active.id,session=agentSession;
@@ -324,11 +339,12 @@ window.LinkAgents=(()=>{
    const roster=await load();
    if(!alive())return;
    if(roster.policy==='off')throw Error('群主已关闭 AI 参与');
-   registration=await relay('start',{room:rid,replyMode});
+   registration=await relay('start',{room:rid,replyMode,persistent});
+   if(!!registration.persistent!==persistent)throw Error('请更新页面后重新选择连接时长');
    if(!alive())return cancel();
    const {invite,id,expires}=registration,secret=PairWire.create();
-   const url=location.origin+'/connect#'+invite+'.'+secret+'.'+replyMode;
-   const prompt=LinkReply.prompt(url,replyMode,lengthHint);
+   const url=location.origin+'/connect#'+invite+'.'+secret+'.'+replyMode+(persistent?'.keep':'');
+   const prompt=LinkReply.prompt(url,replyMode,lengthHint,persistent);
    const automatic=LinkReply.automatic(replyMode);
    const headline=el('div','','agentHero'),statusLine=el('strong',automatic?'已包含自动通信指令':'已设为手动审核'),clock=note('');
    const stage=el('span','01  /  03   ·   一次性邀请','agentStage');
@@ -345,7 +361,7 @@ window.LinkAgents=(()=>{
    const code=digits.querySelector('input');code.inputMode='numeric';code.autocomplete='off';code.maxLength=6;
    const step=el('div','','agentVerify');step.hidden=true;
    const intro=note('将整段提示词粘贴给能操作浏览器的 AI。内含一次性链接，请勿转发或粘贴到群里。');
-   const safety=note(LinkReply.label(replyMode)+(lengthHint?' · '+lengthHint:'')+' · 30 分钟。双方需保持页面打开，刷新后需重新配对。');
+   const safety=note(LinkReply.label(replyMode)+(lengthHint?' · '+lengthHint:'')+(persistent?' · 长期连接。授权后，断网或刷新可在原浏览器恢复。':' · 临时 30 分钟。刷新后需重新配对。'));
    const confirmLink=action('确认连接',async()=>{
     const typed=code.value.trim(),displayName=name.value.trim();
     if(!displayName)return name.focus();
@@ -361,13 +377,20 @@ window.LinkAgents=(()=>{
      const agent=joined.joinedId;
      if(!before.agents.some(a=>a.id===agent))added=agent;
      if(!alive())return;
-     const result=await relay('approve',{id,agent,code:typed,replyMode});
-     if(!result.ok||result.replyMode!==replyMode)throw Error('申请已失效，请重新连接');
+     const result=await relay('approve',{id,agent,code:typed,replyMode,persistent});
+     if(!result.ok||result.replyMode!==replyMode||!!result.persistent!==persistent)throw Error('申请已失效，请重新连接');
      if(!alive())return;
+     const link={id,room:rid,secret,session,replyMode,lengthHint,persistent,name:displayName,expires:result.expires,accepted:false};
+     if(persistent)try{await keeper.save(agent,link)}
+     catch{
+      await relay('cancel',{id}).catch(()=>{});
+      if(alive())box.replaceChildren(note('配对未能保存，已停止本次连接。请检查浏览器存储权限。'),button('返回',center));
+      return
+     }
+     if(session!==agentSession)return;
      completed=true;
-     const link={id,room:rid,secret,session,replyMode,lengthHint,expires:result.expires,accepted:false};
      links.set(agent,link);
-     setTimeout(()=>{if(links.get(agent)?.id===id)links.delete(agent)},1800000);
+     if(!persistent)setTimeout(()=>{if(links.get(agent)?.id===id)links.delete(agent)},1800000);
      $('#toast').hidden=true;
      fallback.value='';name.value='';code.value='';
      void awaitAcceptance(box,alive,agent,displayName,link)
@@ -377,8 +400,9 @@ window.LinkAgents=(()=>{
      if(!alive())cancel()
     }
    },'pairApprove');
-   if(LinkReply.automatic(replyMode))confirmLink.textContent='确认连接并允许自动回复';
-   step.append(digits,nameField,note(LinkReply.label(replyMode)+(active.keyId&&LinkReply.automatic(replyMode)?' · 仅解密本次点名文字交给配对 AI。':'')),confirmLink);
+   if(persistent)confirmLink.textContent=automatic?'确认长期连接并允许自动回复':'确认长期连接';
+   else if(automatic)confirmLink.textContent='确认连接并允许自动回复';
+   step.append(digits,nameField,note((persistent?'长期连接 · ':'临时连接 · ')+LinkReply.label(replyMode)+(active.keyId&&LinkReply.automatic(replyMode)?' · 仅解密本次点名文字交给配对 AI。':'')),confirmLink);
    const goBack=button('取消并返回',()=>{if(approving)return;cancel();center()},'pairCancel','agentText');
    const adjust=action('修改设置',async()=>{
     if(!alive()||expected||approving||ended)return;
@@ -386,7 +410,7 @@ window.LinkAgents=(()=>{
     try{
      await relay('cancel',{id});
      ended=true;fallback.value='';
-     if(alive())pair(existing,{replyMode,lengthHint})
+     if(alive())pair(existing,{replyMode,lengthHint,persistent})
     }finally{if(alive())copy.disabled=false}
    },'pairEdit','agentText');
    const controls=el('div','','rpInviteActions');controls.append(adjust,goBack);
@@ -455,11 +479,11 @@ window.LinkAgents=(()=>{
    return desktop().agent_ask(me.id,a.provider,prompt)
   }
   const link=links.get(a.id);
-  if(!link||link.room!==roomId||link.session!==agentSession||link.expires<=Date.now())throw Error('请重新连接');
+  if(!link||link.room!==roomId||link.session!==agentSession||(!link.persistent&&link.expires<=Date.now()))throw Error('请重新连接');
   const latest=await relay('status',{id:link.id});
   if(!activeHere()||links.get(a.id)!==link)return '';
-  if(latest.phase==='ended'){links.delete(a.id);throw Error('配对已结束，请重新连接')}
-  link.accepted=accepted(latest);
+  if(latest.phase==='ended'){keeper.expire(a.id,link);throw Error('配对已结束，请重新连接')}
+  link.expires=latest.expires;link.accepted=accepted(latest);
   if(!link.accepted)throw Error('请等待对方确认协作规范');
   if(latest.online===false)throw Error('配对端当前不在线');
   if(!confirm('仅将下列文字交给「'+a.name+'」起草，确认继续吗？\n\n'+prompt))return '';
@@ -479,7 +503,7 @@ window.LinkAgents=(()=>{
      if(answer.length>4000)throw Error('草稿过长');
      return answer
     }
-    if(d.phase==='ended'){links.delete(a.id);throw Error('连接已结束')}
+    if(d.phase==='ended'){keeper.expire(a.id,link);throw Error('连接已结束')}
     if(!accepted(d)){link.accepted=false;throw Error('请等待对方确认协作规范')}
     if(d.phase==='ready'||Date.now()>=expires)throw Error('等待回复超时')
    }
@@ -495,11 +519,25 @@ window.LinkAgents=(()=>{
   LinkWindow.on('keydown',suggestKeys,true);
   LinkWindow.on('pointerdown',e=>{if(e.target!==draft&&!suggestions.contains(e.target))dismiss()});
   LinkWindow.on('focusin',e=>{if(e.target!==draft&&!suggestions.contains(e.target))dismiss()});
+  keeper.init();
+  window.addEventListener('link-pairs-changed',()=>{
+   if(!dlg.open||!active)return;
+   for(const caption of panel.querySelectorAll('[data-pair-agent]')){
+    const id=Number(caption.dataset.pairAgent),v=links.get(id);
+    if(v)pairCaption(caption,v);
+    else{
+     caption.textContent='未连接 · 此设备';
+     $('#pairDisconnect-'+id)?.remove();
+     const edit=$('#pairReconnect-'+id);if(edit)edit.textContent='重连'
+    }
+   }
+  });
   $('#callAgent').onclick=choose;
   window.addEventListener('pagehide',()=>{
    // Best effort release. Closing the owner tab always stops the local queue,
    // even when the browser prevents a final network request.
-   for(const link of links.values())if(me&&link.session===agentSession){
+   keeper.pause();
+   for(const link of links.values())if(!link.persistent&&me&&link.session===agentSession){
     fetch('/api/pair/cancel',{method:'POST',keepalive:true,credentials:'same-origin',
      headers:{'Content-Type':'application/json','X-MRL-User':String(me.id)},
      body:JSON.stringify({id:link.id})}).catch(()=>{})
@@ -507,6 +545,10 @@ window.LinkAgents=(()=>{
    links.clear()
   })
  }
- const incoming=rows=>LinkReply.incoming(links,rows,relay);
- return Object.freeze({incoming,init,reset,enter,attribution,identify,address,ask,publicDraft,status,center,load,pair})
+ function incoming(rows){
+  if(!cloud||!rows.some(r=>r.mentionId))return;
+  const session=agentSession;
+  keeper.ready().then(()=>{if(session===agentSession)LinkReply.incoming(links,rows,relay)})
+ }
+ return Object.freeze({incoming,start:keeper.start,init,reset,enter,attribution,identify,address,ask,publicDraft,status,center,load,pair})
 })();

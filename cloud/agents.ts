@@ -64,7 +64,10 @@ const pairColumns=[
   "replyMode TEXT NOT NULL DEFAULT 'manual' CHECK(replyMode IN ('manual','mention','self'))",
   "floor INTEGER NOT NULL DEFAULT 0",
   "consumed INTEGER NOT NULL DEFAULT 0",
-  "sourceId INTEGER"
+  "sourceId INTEGER",
+  "persistent INTEGER NOT NULL DEFAULT 0 CHECK(persistent IN (0,1))",
+  "ownerSeen INTEGER",
+  "originSession TEXT"
 ];
 const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
   id TEXT PRIMARY KEY, owner INTEGER NOT NULL, session TEXT NOT NULL,
@@ -74,7 +77,7 @@ const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
 )`;
 const dbError=(e:unknown)=>String(e)+' '+String((e as any)?.cause);
 export async function ensurePairings(db:any){
-  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId FROM link_pairings LIMIT 1").first()}
+  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession FROM link_pairings LIMIT 1").first()}
   catch(e){
     if(dbError(e).includes('no such table')){await db.prepare(pairingSchema).run();return}
     if(!dbError(e).includes('no such column'))throw e;
@@ -85,6 +88,34 @@ export async function ensurePairings(db:any){
       catch(err){if(!dbError(err).includes("duplicate column name"))throw err}
     }
   }
+}
+
+// Install before issuing a renewable grant. No new account credentials are
+// created. A normal expiration may pause the link while a deliberate sign-out,
+// device revocation, password change or loss of group access destroys it.
+export async function ensurePersistentRevocation(db:any){
+  await withAgentSchema<any>(db,()=>db.prepare("SELECT id FROM room_agents LIMIT 1").first());
+  const ddl=[
+    'CREATE INDEX IF NOT EXISTS pair_owner ON link_pairings(owner,rid)',
+    'CREATE INDEX IF NOT EXISTS pair_agent ON link_pairings(agent)',
+    `CREATE TRIGGER IF NOT EXISTS pair_session_deleted AFTER DELETE ON sessions BEGIN
+       DELETE FROM link_pairings WHERE owner=OLD.uid AND (session=OLD.token OR originSession=OLD.token)
+         AND (OLD.expires>unixepoch() OR persistent=0 OR protocol IS NULL);
+       UPDATE link_pairings SET session='',ownerSeen=NULL
+         WHERE owner=OLD.uid AND session=OLD.token AND persistent=1 AND OLD.expires<=unixepoch();
+     END`,
+    `CREATE TRIGGER IF NOT EXISTS pair_password_changed AFTER UPDATE OF salt,digest ON users
+     WHEN NEW.salt IS NOT OLD.salt OR NEW.digest IS NOT OLD.digest BEGIN
+       DELETE FROM link_pairings WHERE owner=OLD.id;
+     END`,
+    `CREATE TRIGGER IF NOT EXISTS pair_member_left AFTER DELETE ON members BEGIN
+       DELETE FROM link_pairings WHERE owner=OLD.uid AND rid=OLD.rid;
+     END`,
+    `CREATE TRIGGER IF NOT EXISTS pair_agent_removed AFTER DELETE ON room_agents BEGIN
+       DELETE FROM link_pairings WHERE agent=OLD.id;
+     END`
+  ];
+  await db.batch(ddl.map(q=>db.prepare(q)));
 }
 
 async function disableAgents(db:any,rid:number,uid:number,policy:any){
@@ -128,11 +159,12 @@ async function roster(db:any,rid:number,uid:number,proof:string){
         JOIN sessions s ON s.token=l.session AND s.uid=l.owner
         JOIN members u ON u.uid=l.owner AND u.rid=l.rid
       WHERE l.agent=a.id AND l.owner=a.owner AND l.rid=a.rid
-        AND l.protocol=? AND l.expires>? AND l.seen>? AND s.expires>? LIMIT 1
+        AND l.protocol=? AND l.expires>? AND l.seen>? AND s.expires>?
+        AND (l.persistent=0 OR l.ownerSeen>?) LIMIT 1
     ) END replyMode
     FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
     LEFT JOIN room_agents a ON a.rid=m.rid
-    WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,protocol,now,now-30000,Math.floor(now/1000),rid,uid).all();
+    WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,protocol,now,now-30000,Math.floor(now/1000),now-60000,rid,uid).all();
   if(!results.length)fail("你不在这个群聊中",403);
   return {policy:results[0].policy,agents:results.filter((a:any)=>a.id!=null)
     .map(({id,name,owner,provider,mineHere,replyMode}:any)=>({id,name,owner,provider,mineHere:!!mineHere,

@@ -78,7 +78,7 @@ async function api(path,body){
  let r;try{r=await fetch('/api/'+path,body===undefined?{cache:'no-store',headers,signal:AbortSignal.timeout(15000)}:{method:'POST',signal:AbortSignal.timeout(30000),body:JSON.stringify(body),headers:{...headers,'Content-Type':'application/json'}})}
  catch{throw Error('无法连接服务器，请检查网络')}
  const data=await r.json().catch(()=>({}));
- if(!r.ok){if(r.status===401&&me&&session?.id===me.id)reset();throw Error(data.error||'请求失败 '+r.status)}
+ if(!r.ok){if(r.status===401&&me&&session?.id===me.id)reset();throw Object.assign(Error(data.error||'请求失败 '+r.status),{status:r.status})}
  if(session&&session.id!==me?.id)throw Error("请重新登录");
  return data
 }
@@ -225,7 +225,7 @@ let accountSequence=0;
 function start(data){
  agentSession++;LinkAgents.reset();
  me=data.user;$('#pwd').value='';$('#confirmPwd').value='';$('#registrationCode').value='';$('#remember').checked=false;$('#gate').hidden=true;$('main').hidden=false;
- FloatLink.signedIn();update(data);connect();
+ FloatLink.signedIn();update(data);LinkAgents.start();connect();
  paintTheme();
  if(!joining)LinkHub.start();
  if(LinkWindow.standalone&&!active)LinkHub.rail();

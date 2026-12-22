@@ -30,6 +30,11 @@ with sync_playwright() as pw:
  close(p)
  p.click('#ai')
  p.click('#pairByPrompt')
+ keep=p.locator('#pairKeep')
+ expect(keep).to_have_attribute('role','switch')
+ expect(keep).to_have_attribute('aria-checked','true')
+ keep.click()
+ expect(keep).to_have_attribute('aria-checked','false')
  toggle=p.locator('#pairAuto')
  expect(toggle).to_be_visible()
  expect(toggle).to_have_attribute('role','switch')
@@ -44,7 +49,8 @@ with sync_playwright() as pw:
  p.click('#pairCopy')
  prompt=p.evaluate('window.copied')
  assert prompt==p.locator('#pairPrompt').input_value()
- url=re.search(r'http://localhost:18986/connect#[a-f0-9]{64}\.[a-f0-9]{64}\.manual',prompt).group()
+ assert '.manual.keep' not in prompt and '30 分钟' in prompt
+ url=re.search(r'http://localhost:18986/connect#[a-f0-9]{64}\.[a-f0-9]{64}\.manual\b',prompt).group()
  secret=url.split('#')[1].split('.')[1]
  assert '造境工作室' not in prompt and not any(i in prompt for i in logins)
  c=b.new_context(viewport={'width':390,'height':810})
@@ -53,7 +59,10 @@ with sync_playwright() as pw:
  flag(r)
  sent=[]
  r.on('request',lambda req:sent.append(req) if '/api/' in req.url else None)
- r.goto(url)
+ try:
+  r.goto(url)
+ except Exception:
+  raise AssertionError('Cannot open temporary invite') from None
  assert r.url==BASE+'/connect'
  r.click('#claim')
  r.wait_for_function("()=>document.getElementById('code').innerText.replace(/\\s/g,'').length===6")
@@ -68,9 +77,11 @@ with sync_playwright() as pw:
  assert not p.locator('#pairAsk').is_visible()
  r.wait_for_selector('#acceptProtocol')
  expect(r.locator('#protocolVersion')).to_contain_text('1.1')
+ expect(r.locator('#keepPeer')).to_be_hidden()
  assert not r.locator('#question').is_visible()
  r.click('#acceptProtocol')
  p.wait_for_selector('#pairAsk')
+ assert r.url==BASE+'/connect'
  print('PASS one-shot prompt, guest claim, code mismatch, consent',flush=True)
  p.click('#pairAsk')
  p.wait_for_selector('#assistSource')

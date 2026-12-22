@@ -1,4 +1,4 @@
-"""Local 2.12 browser regression. Run against a fresh Worker on localhost:18986.
+"""Local browser regression. Run against a fresh Worker on localhost:18986.
 
 Set MRL_QA_ENCRYPTED=1 for an encrypted room. Optional MRL_QA_PICS contains
 only fictitious sample data. The temporary guest is driven by this test, not a
@@ -77,6 +77,9 @@ def send_mention(p, text, *, inline=False):
 
 
 def selected(p, mode):
+    keep = p.locator('#pairKeep')
+    expect(keep).to_have_attribute('role', 'switch')
+    expect(keep).to_have_attribute('aria-checked', 'true')
     toggle = p.locator('#pairAuto')
     expect(toggle).to_be_visible()
     expect(toggle).to_have_attribute('role', 'switch')
@@ -120,19 +123,21 @@ def invitation(p, mode, starts, agent_id=None, previous=None):
     with p.expect_response(BASE + '/api/pair/start') as creation:
         p.click('#pairContinue')
     assert creation.value.ok and creation.value.request.post_data_json['replyMode'] == mode
+    assert creation.value.json()['persistent'] is True
     assert len(starts) == before + 1
     p.wait_for_selector('#pairCopy')
     prompt = p.input_value('#pairPrompt')
     private = (test.ROOM, '苏木', '小北', test.PHOTO, DRAFT, OLD, QUESTION, ANSWER, *test.logins)
     assert not any(item in prompt for item in private), 'Personal or room data in invitation'
     assert prompt.count('/connect#') == 1
-    found = re.search(re.escape(BASE) + r'/connect#[a-f0-9]{64}\.[a-f0-9]{64}\.' + mode, prompt)
+    found = re.search(re.escape(BASE) + r'/connect#[a-f0-9]{64}\.[a-f0-9]{64}\.' + mode + r'\.keep\b', prompt)
     assert found, 'Invitation must carry the chosen reply mode'
+    assert '保持连接' in prompt and '30 分钟' not in prompt
     if mode == 'manual':
         assert '仅交草稿' in prompt and '30 秒' not in prompt and '启动自动通信' not in prompt
     else:
         scope = '本群成员' if mode == 'mention' else '仅我本人'
-        for phrase in ('自动通信', '30 秒', '30 分钟', '5 轮', '90 秒', scope):
+        for phrase in ('自动通信', '30 秒', '5 轮', '90 秒', scope):
             assert phrase in prompt, f'Automatic invitation missing {phrase}'
     if mode == 'mention':
         shot(p, 'invitation')
@@ -173,7 +178,10 @@ def pair(browser, p, url, mode, agent_id=None, before_accept=None):
                 test.errors.append('Visitor isolation')
 
     r.on('request', audit)
-    r.goto(url)
+    try:
+        r.goto(url)
+    except Exception:
+        raise AssertionError('Cannot open persistent invite') from None
     assert r.url == BASE + '/connect'
     expect(r.locator('#modeTitle')).to_have_text({
         'mention': '群成员 @ 时自动回群',
@@ -186,6 +194,7 @@ def pair(browser, p, url, mode, agent_id=None, before_accept=None):
     with r.expect_response(BASE + '/api/pair/claim') as claim:
         r.click('#claim')
     assert claim.value.ok and claim.value.json()['replyMode'] == mode
+    assert claim.value.json()['persistent'] is True
     r.wait_for_function(r"()=>document.querySelector('#code').innerText.replace(/\s/g,'').length===6")
     code = ''.join(r.locator('#code').inner_text().split())
     p.wait_for_selector('#pairCode')
@@ -197,17 +206,23 @@ def pair(browser, p, url, mode, agent_id=None, before_accept=None):
     with p.expect_response(BASE + '/api/pair/approve') as approval:
         p.click('#pairApprove')
     assert approval.value.ok and approval.value.json()['replyMode'] == mode
+    assert approval.value.json()['persistent'] is True
     current = approval.value.request.post_data_json['agent']
     assert current > 0 and (not agent_id or agent_id == current)
     p.wait_for_selector('#pairProtocol')
     r.wait_for_selector('#acceptProtocol')
     expect(r.locator('#protocolVersion')).to_contain_text('1.1')
+    expect(r.locator('#keepPeer')).not_to_be_checked()
+    expect(r.locator('#acceptProtocol')).to_be_disabled()
     if before_accept:
         old = before_accept()
         assert not r.locator('#question').is_visible()
+    r.check('#keepPeer')
     with r.expect_response(BASE + '/api/pair/accept') as accepted:
         r.click('#acceptProtocol')
     assert accepted.value.ok and accepted.value.request.post_data_json['replyMode'] == mode
+    assert accepted.value.json()['persistent'] is True
+    r.wait_for_function(r"()=>/^#resume=[a-f0-9]{64}$/.test(location.hash)")
     if before_accept:
         assert old['mentionId'] == current and accepted.value.json()['floor'] >= old['id']
     p.wait_for_selector('#pairAsk')
@@ -225,7 +240,7 @@ def question(r, text):
 
 def answer(r, p, q, source, reply):
     r.fill('#draft', reply)
-    with p.expect_response(posted, timeout=24000) as sent:
+    with p.context.expect_event('response', predicate=posted, timeout=24000) as sent:
         r.click('#answer')
     response = sent.value
     assert response.ok, response.status
@@ -348,9 +363,10 @@ def run(browser):
     print('PASS manual mode and disconnect; no duplicate sends or external traffic', flush=True)
 
 
-with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel='msedge', headless=True)
-    try:
-        run(browser)
-    finally:
-        browser.close()
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel='msedge', headless=True)
+        try:
+            run(browser)
+        finally:
+            browser.close()

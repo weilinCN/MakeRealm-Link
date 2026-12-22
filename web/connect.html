@@ -11,6 +11,7 @@
  <link rel="stylesheet" href="/connect.css">
  <script defer src="/protocol.js"></script>
  <script defer src="/pair-wire.js"></script>
+ <script defer src="/link-store.js"></script>
  <script defer src="/connect.js"></script>
 </head>
 <body>
@@ -33,6 +34,10 @@
      <span id="scopeLine" hidden></span>
     </div>
    </div>
+   <div id="recovery" hidden>
+    <button id="recover" type="button" class="primary" aria-expanded="false" aria-controls="savedPeers">恢复本机连接</button>
+    <div id="savedPeers" hidden></div>
+   </div>
    <div id="initial">
     <div class="rules" role="group" aria-labelledby="modeTitle">
      <div class="scopeLabel">
@@ -41,6 +46,7 @@
      </div>
      <h2 id="modeTitle"></h2>
      <p id="modeDetail"></p>
+     <p id="keepIntro" hidden>同意规范后，连接凭据将加密保存在此浏览器。重新打开可恢复。请勿在公用设备授权。</p>
      <p id="modeChange">如需更改，请让邀请方重新设置并发起连接。</p>
     </div>
     <button type="button" id="claim" class="primary" aria-describedby="modeTitle modeDetail modeChange" disabled>申请连接</button>
@@ -53,6 +59,10 @@
    <div id="protocol" hidden>
     <div class="line"><h2 id="protocolTitle">MakeRealm Link 协作规范</h2><span id="protocolVersion"></span></div>
     <ol id="protocolRules"></ol>
+    <label id="keepConsent" hidden>
+     <input type="checkbox" id="keepPeer" autocomplete="off">
+     <span>同意在此浏览器保持连接<small>关闭页面会暂停接收。下次可恢复，主动断开会清除本机凭据。仅限可信设备。</small></span>
+    </label>
     <div class="decide">
      <button type="button" id="declineProtocol">拒绝并断开</button>
      <button type="button" id="acceptProtocol" class="primary">已阅读并接受</button>
@@ -67,6 +77,7 @@
     <p id="delivery" role="status" hidden>提交后，邀请方设备将直接回复到原群，无需逐条审核。</p>
     <button type="button" id="answer" class="primary" disabled>提交草稿</button>
    </div>
+   <p id="syncState" role="status" hidden></p>
    <p id="notice" role="status" hidden></p>
    <footer id="controls" hidden>
     <span id="timeLeft"></span>

@@ -129,9 +129,18 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
 .rpIntro strong{font-size:1.14rem;font-weight:620;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;align-self:end}
 .rpIntro>span:last-child,.rpCaption{color:var(--muted);font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
 .rpOptions{border-radius:21px;background:var(--chip);box-shadow:var(--lens);padding:0 16px}
-.rpSetup #pairAuto{
+.rpOptions #pairKeep{border-bottom:1px solid var(--line);border-radius:0}
+.rpSetup .rpToggle{
  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;
  width:100%;text-align:left;align-items:center;padding:16px 0;border-radius:13px;background:transparent
+}
+.rpIntro>span:last-child{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.rpSetup .rpActions{padding:3px 0}
+@media(max-height:720px),(max-width:500px){
+ .rpSetup .rpToggle{padding:11px 0}
+ .rpSetup .rpScope{gap:3px}
+ .rpSetup .rpIntro .agentMark{width:42px;height:42px}
+ .rpSetup .rpExtra:not([hidden]){padding:9px 0}
 }
 .rpToggle b{font-size:1.025rem;font-weight:610}
 .rpCaption{font-weight:400}
