@@ -127,21 +127,42 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
  background:linear-gradient(130deg,#fcfcff47,transparent),var(--realm-art,url('/prism.webp')) 50% 57%/235% auto #283354;box-shadow:var(--lens),0 5px 13px #26355516}
 .rpIntro .agentMark svg{width:31px;height:auto;filter:drop-shadow(0 1px 2px #15173570)}
 .rpIntro strong{font-size:1.14rem;font-weight:620;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;align-self:end}
-.rpIntro>span:last-child,.rpOption span{color:var(--muted);font-size:.875rem;line-height:1.45;align-self:start}
-.rpModes{border-radius:21px;background:var(--chip);padding:4px;display:grid;gap:1px}
-.rpSetup .rpOption{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;width:100%;text-align:left;border-radius:17px;padding:13px 15px;position:relative;min-height:65px}
-.rpOption b{font-size:1rem;font-weight:580}
-.rpOption i{grid-column:2;grid-row:1/3;align-self:center;display:grid;place-items:center;width:21px;height:21px;color:var(--panel);border:1px solid var(--muted);border-radius:50%}
-.rpOption[aria-pressed=true]{background:var(--panel);box-shadow:var(--lens),0 2px 7px #11224212}
-.rpOption[aria-pressed=true] i{background:var(--fg);border-color:transparent}
-.rpOption[aria-pressed=true] i::after{content:'';width:10px;height:6px;box-sizing:border-box;border-bottom:2px solid;border-left:2px solid;transform:translateY(-1px) rotate(-45deg)}
-.rpFormat:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.875rem;padding-inline:4px}
-.rpFormat .agentModes{flex:0 1 72%;grid-template-columns:1fr 1.2fr 1.25fr;padding:3px}
-.rpFormat>span{white-space:nowrap}
-.rpFormat .agentModes button{font-size:.875rem;min-height:34px}
-@media(max-width:395px){
- .rpFormat:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr)}
- .rpFormat .agentModes button{min-height:38px}
+.rpIntro>span:last-child,.rpCaption{color:var(--muted);font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
+.rpOptions{border-radius:21px;background:var(--chip);box-shadow:var(--lens);padding:0 16px}
+.rpSetup #pairAuto{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;
+ width:100%;text-align:left;align-items:center;padding:16px 0;border-radius:13px;background:transparent
+}
+.rpToggle b{font-size:1.025rem;font-weight:610}
+.rpCaption{font-weight:400}
+.rpTrack{
+ grid-column:2;grid-row:1/3;align-self:center;position:relative;
+ width:48px;height:29px;border-radius:24px;background:color-mix(in srgb,var(--fg) 21%,transparent);
+ box-shadow:inset 0 1px 2px #20344c15,inset 0 0 0 1px #20344c0d
+}
+.rpTrack:after{
+ content:'';position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;
+ background:linear-gradient(150deg,#fff,#f8fafc);box-shadow:0 1px 3px #1d2c4e3b,0 2px 7px #2735551c
+}
+.rpToggle[aria-checked=true] .rpTrack{background:linear-gradient(125deg,#325674,#436ab3 66%,#728ac5)}
+.rpToggle[aria-checked=true] .rpTrack:after{transform:translateX(19px)}
+.rpToggle:focus-visible .rpTrack{outline:2px solid var(--fg);outline-offset:3px}
+.rpExtra:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);gap:11px 14px;align-items:center;padding:14px 0 16px;border-top:1px solid var(--line);font-size:.875rem}
+.rpExtra .agentModes{grid-template-columns:1fr 1.2fr 1.25fr;padding:3px}
+.rpExtra .rpAudience{grid-template-columns:1.18fr 1fr}
+.rpExtra .agentModes button{font-size:.875rem;min-height:37px}
+.rpInviteActions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 24px}
+@media(max-width:415px){
+ .rpExtra:not([hidden]){grid-template-columns:minmax(0,1fr);gap:6px}
+ .rpExtra .agentModes+span{margin-top:6px}
+ .rpOptions{padding:0 12px}
+ .rpExtra .agentModes button{min-height:40px}
+}
+@media(prefers-reduced-motion:no-preference){
+ :root:not(.still) .rpTrack:after{transition:transform .22s var(--ease)}
+}
+@media(forced-colors:active){
+ .rpTrack{outline:1px solid ButtonText}.rpTrack::after{background:ButtonText}
 }
 .rpScope{display:grid;gap:6px;margin:0 4px;text-align:start}
 .rpScope p{margin:0;font-size:.875rem;line-height:1.57}
@@ -155,12 +176,9 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
 .agentRoster .agentMember:has([id^=pairDisconnect]) .agentText:nth-child(3){grid-column:1}
 .agentRoster .agentMember:has([id^=pairDisconnect]) .agentText:last-child{color:var(--muted)}
 @media(max-height:580px),(max-width:360px){
- .rpSetup{gap:10px}.rpSetup .rpOption{padding:10px 12px}
+ .rpSetup{gap:10px}
  .rpIntro .agentMark{width:44px;height:44px}
  .rpActions{gap:5px}
-}
-@media(prefers-reduced-motion:no-preference){
- :root:not(.still) .rpOption[aria-pressed=true] i{animation:agent-in .21s var(--ease)}
 }
 #composer #agentSuggestions:not([hidden]){
  display:grid;gap:1px;overflow:auto;max-height:min(190px,25dvh);overscroll-behavior:contain;

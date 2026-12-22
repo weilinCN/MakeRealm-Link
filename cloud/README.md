@@ -1,4 +1,6 @@
-# MakeRealm Link cloud 2.12
+# MakeRealm Link cloud 2.12.1
+
+Version 2.12.1 makes automatic communication opt-in for each new connection. Only the Generate button starts a pairing. The client builds a single prompt for the selected scope. Editing an unused prompt revokes the invitation. Test this with `tests/prompt-ui.py` on a local Worker.
 
 Version 2.12 adds pre-connection reply settings and protocol v1.1. Ship `reply.js` with the existing client and update the Worker at the same time. The Worker adds pairing columns and `agent_auto_replies` on demand. Existing pairings default to manual and must accept the new terms. An automatic grant requires a new invitation and both approvals. The owner tab routes only new, directed text questions and publishes the peer response once. The relay never runs an AI model. Both pages must stay open.
 
@@ -44,7 +46,7 @@ On 2.9 apply the final two migrations. On 2.7 or 2.8 also apply the 2.9 migratio
 
 ## Deployment checks
 
-1. Verify that `/api/health` reports version `2.12` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
+1. Verify that `/api/health` reports version `2.12.1` and that `/api/features` reflects your identity settings. Use a test account to register, sign in and open a room. New passwords must be 8–128 characters.
 2. Check the gallery image, chat view and the three-step tour. Users can preview the tour before login and replay it in Settings. On first entry, it opens automatically if the account has no rooms and the user did not follow an invitation. Skipping or completing it sets a per-account flag in browser storage.
 3. Save a display name of up to 24 characters and a photo through the profile editor. `POST /api/profile` accepts a JSON body up to 48 KiB. Photos are cropped locally to 128 × 128 pixels and limited to 32 KiB of JPEG data. Keep `blob:` and `data:` in the image policy. Keep authenticated portrait responses out of shared caches.
 4. Check that the owner and a current member of a shared room can view the portrait. A signed-in account with no shared room should receive a 404 for that portrait URL. Display names and avatars are visible to the server even in encrypted rooms.

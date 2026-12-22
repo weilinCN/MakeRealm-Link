@@ -89,7 +89,7 @@ window.Assist=(()=>{
   const pair=pairButton(alive);
   const options=el('div','','assistButtons assistConnect');
   options.append(pair,manage);
-  const pairingInfo=el('p',!cloud?'提示词配对需要连接公网版。':active?'先选谁能 @ 助理，再生成连接提示词。随时可以断开，改规则需重连。':'先打开一个群聊，再回来配对本群的 AI。','assistHint');
+  const pairingInfo=el('p',!cloud?'提示词配对需要连接公网版。':active?'先设置自动通信开关，再生成提示词。连接后可随时断开。':'先打开一个群聊，再回来配对本群的 AI。','assistHint');
   sheet.append(hero.header,options,pairingInfo);
   const done=button(typeof onReturn==='function'?'返回':'完成',finish,'assistDone','secondary');
   const hint=el('p',native?'本机 Codex 无需另填 API 密钥。生成可能消耗模型额度。':'ChatGPT 登录仅验证身份，不授权读取群聊。','assistHint');

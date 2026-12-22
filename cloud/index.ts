@@ -76,7 +76,7 @@ async function route(req:Request,env:any) {
    if(path==="/sheets.css")return new Response(sheetsCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/hub.css"||path==="/access.css")return new Response(path==="/hub.css"?hubCSS:accessCSS,{headers:{"Content-Type":"text/css; charset=utf-8"}});
    if(path==="/agents.css")return new Response(agentSkin,{headers:{"Content-Type":"text/css; charset=utf-8"}});
-   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.12"});
+   if(path==="/api/health")return Response.json({service:"MakeRealm Link",version:"2.12.1"});
  }
  if(!path.startsWith("/api/"))return new Response(null,{status:404});
  const origin=req.headers.get("Origin");

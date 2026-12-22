@@ -33,8 +33,10 @@ def shot(page, name, target='dialog'):
     page.mouse.move(0, 0)
     page.wait_for_timeout(390)
     node = page.locator(target)
-    # Never capture the invitation, six-digit verification or browser chrome.
-    assert not node.locator('#pairPrompt, #pairCode, #code:visible').count()
+    # Hidden inputs may already exist on the invitation screen. Do not take
+    # screenshots if the prompt, credentials or a pairing code are visible.
+    assert not node.locator('#pairPrompt:visible, #pairCode:visible, #code:visible').count()
+    assert not re.search(r'/connect#|[a-f0-9]{64}|\d{6}', node.inner_text(), re.I)
     node.screenshot(path=Path(folder) / ('auto-' + name + '.png'), scale='css')
 
 
@@ -75,33 +77,80 @@ def send_mention(p, text, *, inline=False):
 
 
 def selected(p, mode):
+    toggle = p.locator('#pairAuto')
+    expect(toggle).to_be_visible()
+    expect(toggle).to_have_attribute('role', 'switch')
+    expect(toggle).to_have_attribute('aria-checked', 'false' if mode == 'manual' else 'true')
+    assert not p.locator('#pairPrompt').count()
+    for control in ('#replyMode-mention', '#replyMode-self', '#pairLength'):
+        if mode == 'manual':
+            expect(p.locator(control)).to_be_hidden()
+        else:
+            expect(p.locator(control)).to_be_visible()
+    if mode == 'manual':
+        return
     button = p.locator('#replyMode-' + mode)
-    expect(button).to_be_visible()
     assert button.evaluate("""b=>b.checked || b.matches('[aria-checked="true"],[aria-pressed="true"]')""")
 
 
-def invitation(p, mode, agent_id=None, previous=None):
+def invitation(p, mode, starts, agent_id=None, previous=None):
+    before = len(starts)
     center(p)
     p.click('#pairReconnect-' + str(agent_id) if agent_id else '#agentPair')
-    selected(p, previous or 'mention')
-    assert not p.locator('#pairPrompt').count()
+    selected(p, previous or 'manual')
     if not agent_id:
+        shot(p, 'settings-off')
+        p.click('#pairAuto')
+        selected(p, 'mention')
         shot(p, 'settings')
         p.set_viewport_size({'width': 350, 'height': 690})
         p.wait_for_timeout(350)
         assert p.locator('dialog').evaluate('d=>d.scrollWidth<=d.clientWidth+1')
         shot(p, 'settings-small')
         p.set_viewport_size(test.VIEW)
-    p.click('#replyMode-' + mode)
+        p.click('#pairAuto')
+        selected(p, 'manual')
+    desired = 'false' if mode == 'manual' else 'true'
+    if p.get_attribute('#pairAuto', 'aria-checked') != desired:
+        p.click('#pairAuto')
+    if mode != 'manual':
+        p.click('#replyMode-' + mode)
     selected(p, mode)
+    assert len(starts) == before, 'Changing the switch must not start a pairing'
     with p.expect_response(BASE + '/api/pair/start') as creation:
         p.click('#pairContinue')
     assert creation.value.ok and creation.value.request.post_data_json['replyMode'] == mode
+    assert len(starts) == before + 1
     p.wait_for_selector('#pairCopy')
     prompt = p.input_value('#pairPrompt')
-    assert test.ROOM not in prompt and not any(login in prompt for login in test.logins)
+    private = (test.ROOM, '苏木', '小北', test.PHOTO, DRAFT, OLD, QUESTION, ANSWER, *test.logins)
+    assert not any(item in prompt for item in private), 'Personal or room data in invitation'
+    assert prompt.count('/connect#') == 1
     found = re.search(re.escape(BASE) + r'/connect#[a-f0-9]{64}\.[a-f0-9]{64}\.' + mode, prompt)
     assert found, 'Invitation must carry the chosen reply mode'
+    if mode == 'manual':
+        assert '仅交草稿' in prompt and '30 秒' not in prompt and '启动自动通信' not in prompt
+    else:
+        scope = '本群成员' if mode == 'mention' else '仅我本人'
+        for phrase in ('自动通信', '30 秒', '30 分钟', '5 轮', '90 秒', scope):
+            assert phrase in prompt, f'Automatic invitation missing {phrase}'
+    if mode == 'mention':
+        shot(p, 'invitation')
+    # Stub only this page for the duration of a genuine button click. Keep
+    # counts and equality in the browser, never write to the OS clipboard.
+    p.evaluate("""() => {
+        const clipboard = {calls: 0, matches: false, async writeText(text) {
+            this.calls++;
+            this.matches = text === document.querySelector('#pairPrompt').value;
+        }};
+        Object.defineProperty(navigator, 'clipboard', {value: clipboard, configurable: true});
+    }""")
+    try:
+        p.click('#pairCopy')
+        assert p.evaluate('navigator.clipboard.calls === 1 && navigator.clipboard.matches')
+        expect(p.locator('#pairPrompt')).to_be_hidden()
+    finally:
+        p.evaluate('delete navigator.clipboard')
     return found.group()
 
 
@@ -238,7 +287,7 @@ def run(browser):
         assert asks == []
         return message
 
-    url = invitation(p, 'mention')
+    url = invitation(p, 'mention', starts)
     assert starts == ['mention']
     r, agent = pair(browser, p, url, 'mention', before_accept=before_accept)
     test.send(q, PLAIN)
@@ -261,13 +310,15 @@ def run(browser):
     r.fill('#draft', '这条尚未提交，撤销后不应发出。')
     center(p)
     p.click('#pairReconnect-' + str(agent))
-    p.click('#replyMode-manual')
+    selected(p, 'mention')
+    p.click('#pairAuto')
+    selected(p, 'manual')
     p.click('#pairSettingsBack')
     expect(p.locator('#pairReconnect-' + str(agent))).to_be_visible()
     close(p)
     assert starts == ['mention']
     expect(r.locator('#question')).to_be_visible()
-    url = invitation(p, 'self', agent, 'mention')
+    url = invitation(p, 'self', starts, agent, 'mention')
     expect(r.locator('#stop')).to_be_hidden()
     assert not r.input_value('#draft')
     own, _ = pair(browser, p, url, 'self', agent)
@@ -282,7 +333,7 @@ def run(browser):
     answer(own, p, q, mine, SELF_ANSWER)
     print('PASS reconnect cancels pending work; self mode excludes another member', flush=True)
 
-    url = invitation(p, 'manual', agent, 'self')
+    url = invitation(p, 'manual', starts, agent, 'self')
     expect(own.locator('#stop')).to_be_hidden()
     manual, _ = pair(browser, p, url, 'manual', agent)
     send_mention(q, MANUAL)
