@@ -78,6 +78,33 @@ window.LinkAgents=(()=>{
    caption.prepend('本机自动读取中 · ');
   if(v.notice&&v.notice!==state)caption.append(' · '+v.notice)
  }
+ function supportsWake(link){
+  return link?.responder==='browser'&&link.persistent&&LinkReply.automatic(link.replyMode)
+ }
+ function wakeGuide(){
+  const guide=el('details','','wakeGuide'),native=typeof desktop()?.prepare_wake==='function';
+  const label=el('summary','绑定原网页助理');
+  label.append(el('small','Gemini · Claude · DeepSeek'));
+  const steps=el('ol'),status=note('');
+  status.setAttribute('role','status');status.hidden=true;
+  steps.append(
+   el('li',(native?'打开下方插件目录。':'下载并解压插件。')+'首次使用，在 Edge 或 Chrome 扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，选中含 manifest.json 的目录。'),
+   el('li','配对完成后，在同一浏览器打开原连接台和助理的专用对话。点插件图标，允许对应网站，核对两个页面并确认绑定。'),
+   el('li','保留两个页面和 Link 在线。重新打开相同页面会尝试自动恢复。切换账号前，请先在插件里解绑。')
+  );
+  const open=native?action('打开内置插件目录',async()=>{
+   const result=await desktop().prepare_wake();
+   if(!guide.isConnected)return;
+   status.hidden=false;
+   status.textContent=result?.ok?'已打开目录，仍需本人在浏览器确认加载和绑定。'+(result.path||''):result?.error||'未能打开目录，请稍后重试。';
+  },'prepareWake','secondary'):el('a','下载唤醒插件 ↗','wakeDownload');
+  if(!native){
+   open.href='https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Wake.zip';
+   open.target='_blank';open.rel='noopener noreferrer'
+  }
+  guide.append(label,steps,note('实验功能，仅支持上述网页版，不适用于 Codex 桌面会话。授权点名会发给第三方，回复对全群可见。请选择无敏感历史、已关闭工具的专用对话。'),open,status);
+  return guide
+ }
  function personaEditor(a){
   if(!active||!me||a.owner!==me.id||!a.mineHere||a.provider!=='paired')return;
   const saved=LinkReply.persona(a.id);
@@ -127,7 +154,8 @@ window.LinkAgents=(()=>{
   actions.append(button('取消',center,'','agentText'),save);
   box.append(identity,nameLabel,name,heading,style,sizeRow,hint,error);
   const link=links.get(a.id);
-  if(link?.responder==='browser'&&link.persistent){
+  if(supportsWake(link)){
+   box.append(wakeGuide());
    const help=el('details','','assistGuidelines');
    help.append(el('summary','原助理还没有接题？'),note('把说明交给原助理。它需要能运行脚本，并保持配对页在线。'),action('复制接题说明',async()=>{
     if(!alive()||links.get(a.id)!==link)throw Error('请重新确认连接');
@@ -381,6 +409,7 @@ window.LinkAgents=(()=>{
     const launch=runner?button('回群 @ '+displayName,()=>mention({...link,id:agent,owner:me.id,name:displayName}),'pairMention','primary'):button('开始提问',()=>Assist.open(null,'',agent),'pairAsk','primary');
     if(runner&&!['ready','working'].includes(d.runnerState))launch.hidden=true;
     box.replaceChildren(ready,launch,button('查看我的助理',center));
+    if(supportsWake(link))launch.before(wakeGuide());
     dlg.scrollTop=0;return
    }catch{line.textContent='正在重新检查确认状态。当前不能提问。'}
   }
@@ -529,6 +558,7 @@ window.LinkAgents=(()=>{
        channel.hidden=false;
        safety.textContent='Link 无法独立验证接入端的声明。请只批准你信任的应答器。'
       }
+      if(supportsWake({responder,persistent,replyMode}))confirmLink.before(wakeGuide());
       expected=d.code;step.hidden=false;adjust.hidden=copy.hidden=intro.hidden=fallback.hidden=true;fallback.value='';
       stage.textContent='02  /  03   ·   核对身份';statusLine.textContent=responder==='runner'?'通用应答器请求接入':'网页连接台请求接入';code.focus()
      }

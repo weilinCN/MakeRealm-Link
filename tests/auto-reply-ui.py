@@ -196,6 +196,7 @@ def pair(browser, p, url, mode, agent_id=None, before_accept=None):
     r.wait_for_function(r"()=>document.querySelector('#code').innerText.replace(/\s/g,'').length===6")
     code = ''.join(r.locator('#code').inner_text().split())
     p.wait_for_selector('#pairCode')
+    expect(p.locator('.wakeGuide')).to_have_count(0 if mode=='manual' else 1)
     if agent_id:
         expect(p.locator('#pairedName')).to_have_value(AGENT)
     else:
@@ -224,6 +225,9 @@ def pair(browser, p, url, mode, agent_id=None, before_accept=None):
     if before_accept:
         assert old['mentionId'] == current and accepted.value.json()['floor'] >= old['id']
     p.wait_for_selector('#pairAsk')
+    expect(p.locator('.wakeGuide')).to_have_count(0 if mode=='manual' else 1)
+    if mode!='manual':
+        expect(p.locator('.wakeDownload')).to_have_attribute('href', re.compile(r'/MakeRealmLink-Wake\.zip$'))
     close(p)
     return r, current
 
@@ -347,6 +351,7 @@ def run(browser):
     editor='#pairPersona-'+str(agent)
     p.click(editor)
     p.fill('#personaName','映川·剪辑')
+    expect(p.locator('.agentPersona .wakeGuide')).to_have_count(1)
     p.fill('#personaStyle','先说结论')
     p.select_option('#personaLength','一句话')
     p.click('#personaSave')

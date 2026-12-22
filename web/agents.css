@@ -229,6 +229,14 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
 .agentPersona #personaLength{width:auto;max-width:65%;font-size:.88rem;border-radius:16px}
 .agentPersona [role=alert]{color:var(--danger,currentColor)}
 .agentPersona .rpActions{border-top:1px solid var(--line);padding-top:13px}
+.wakeGuide{padding:12px 14px;border-radius:16px;background:var(--chip);box-shadow:inset 0 0 0 1px var(--edge);overflow-wrap:anywhere}
+.wakeGuide summary{cursor:pointer;font-size:14px;font-weight:600;line-height:1.5}
+.wakeGuide small{display:block;padding-left:1.15em;font-weight:450;color:var(--muted);font-size:12px}
+.wakeGuide ol{margin:13px 0 9px;padding-left:1.4em;font-size:13px;line-height:1.6}
+.wakeGuide li+li,.wakeGuide [role=status]{margin-top:8px}
+.wakeGuide li::marker{color:var(--muted);font-variant-numeric:tabular-nums}
+.wakeGuide .wakeDownload,.wakeGuide button{display:block;width:100%;margin-top:12px;text-align:center;font-size:14px}
+.wakeGuide .wakeDownload{padding:10px 0}
 @media(max-width:410px){
  .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])){display:grid;grid-template-columns:1fr auto auto;gap:4px 12px}
  .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])) .agentBy{grid-column:1/-1}

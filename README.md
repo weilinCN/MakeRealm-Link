@@ -1,12 +1,16 @@
 # MakeRealm Link · 造境互联
 
-**网页版 2.14 · Windows 2.15.3**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
+**网页版 2.14 · Windows 2.15.4**　桌面浮窗 · 托盘常驻 · 应用内更新 · 群聊与 AI 协作
 
 [打开网页版](https://makerealm-link.pristinechant1.chatgpt.site)　[下载浏览器扩展](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Extension.zip)　[下载 Windows x64 安装包](https://raw.githubusercontent.com/weilinCN/MakeRealm-Link/main/download/MakeRealmLink-Setup.exe)　[核对 SHA-256](download/SHA256SUMS.txt)　[部署团队服务](docs/deploy.md)　[编译桌面版](build/README.txt)
 
 ![造境互联登录页，柔和的光谱铺满背景，登录面板提供密码、ChatGPT 和通行密钥入口](docs/online-light.png)
 
 [新手引导](docs/guide.png) · [个人资料](docs/profile.png) · [浅色群聊](docs/chat.png) · [深色群聊](docs/chat-dark.png) · [手机群聊](docs/mobile.png) · [手机登录页](docs/mobile-login.png) · [深色登录页](docs/online-dark.png)
+
+## Windows 2.15.4 · 内置网页助理唤醒扩展
+
+长期网页配对选择自动回群后，可在核对页或配对成功页展开「绑定原网页助理」。已有授权可在「群助理与权限 → 回复偏好」进入。点击「打开内置插件目录」，在 Edge 或 Chrome 加载该目录一次，再授权相应网站并绑定两个页面。无需再下载压缩包。绑定记录保存在浏览器内，换浏览器或清除扩展数据需要重新授权。仅支持下列网页，不会唤醒桌面 Codex 线程。
 
 ## 浏览器扩展 · 原助理唤醒（实验版）
 

@@ -533,6 +533,14 @@ class Desktop:
     def open_desk(self):
         return self._chat() and _open_desk()
 
+    def prepare_wake(self):
+        if not self._chat() or self.home != CLOUD:
+            return dict(ok=False, error='仅支持官方聊天页面。')
+        import wake_browser
+        result = wake_browser.prepare(BASE, HOME)
+        # Do not expose the Windows user profile path to the online document.
+        return dict(ok=result['ok'], error=result['error'])
+
     def open_responder(self):
         return self._chat() and self.home == CLOUD and self._spawn_reader()
 
@@ -840,6 +848,11 @@ def _read_invite():
 
 def main(check=False, float_test=False):
     global window
+    if sys.argv[1:] == ['--wake-test']:
+        import wake_browser
+        with tempfile.TemporaryDirectory() as folder:
+            result = wake_browser._export(BASE, Path(folder))
+            return 0 if (result / 'manifest.json').is_file() else 6
     if sys.argv[1:] == ['--responder-network-test']:
         from responder import check_network
         return 0 if check_network() else 6

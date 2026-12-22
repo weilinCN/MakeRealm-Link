@@ -13,6 +13,9 @@ datas.extend([(str(native),"."),(str(app/"desktop"/"shell.js"),"desktop"),
               (str(app/"desktop"/"update.html"),"desktop")])
 datas.append((str(app/"web"),"web"))
 datas.append((str(app/"runner"),"runner"))
+datas.extend((str(app/"extension"/file),"extension") for file in (
+    "wake.html","wake.css","wake-ui.js","wake-host.js","wake-worker.js",
+    "icon40.png","icon128.png","wake-manifest.json"))
 bins = []
 hidden = ["server","webview.platforms.winforms","webview.platforms.edgechromium"]
 for mod in ["clr_loader","pythonnet"]:
