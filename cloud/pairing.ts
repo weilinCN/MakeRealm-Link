@@ -36,7 +36,8 @@ function engineOf(data:any,responder:string){
 function presence(row:any,now:number){
  const responder=row.responder;
  const runnerState=responder!=='runner'?null:row.seen>now-30000?row.runnerState||'paused':'offline';
- return {responder,runnerState,engine:responderEngine(row)}
+ return {responder,runnerState,engine:responderEngine(row),
+  ...(responder==='browser'&&row.readerSeen>now-30000?{readerState:row.deadline>now&&row.receipt==='working'?'working':'ready'}:{})}
 }
 const running=(state:unknown)=>state==='ready'||state==='working';
 // Legacy clients can approve manual links only. The visitor cannot choose
@@ -258,7 +259,7 @@ export async function relay(req:Request,env:any,op:string){
     WHERE m.id=? AND m.rid=p.rid AND m.ai=0 AND m.path IS NULL AND length(trim(m.text))>0
     AND m.ts BETWEEN ? AND ? AND g.mentionId=p.agent AND g.agentId IS NULL
     AND (p.replyMode='mention' OR m.uid=p.owner))`:"";
-  const result=await db.prepare("UPDATE link_pairings AS p SET task=?,question=?,deadline=?,answer=NULL,sourceId=?,consumed=COALESCE(?,consumed),ownerSeen=? "+
+  const result=await db.prepare("UPDATE link_pairings AS p SET task=?,question=?,deadline=?,answer=NULL,receipt=NULL,sourceId=?,consumed=COALESCE(?,consumed),ownerSeen=? "+
    "WHERE id=? AND session=? AND expires>? AND protocol=? AND (deadline IS NULL OR deadline<=?) "+
    "AND (p.responder='browser' OR (p.responder='runner' AND p.runnerState IN ('ready','working') AND p.seen>? AND ? IS NOT NULL)) "+
    "AND "+valid+eligible+" RETURNING id")
@@ -279,6 +280,18 @@ export async function relay(req:Request,env:any,op:string){
   return ok()
  }
  if(op!=='status'&&op!=='check'&&!resume)fail("此配对操作不可用",404);
+ if(op==='check'&&!runner&&row.ownerLive&&row.protocol===protocol&&d.reader===true&&
+    !(row.readerSeen>now-10000)){
+  await db.prepare("UPDATE link_pairings SET readerSeen=? WHERE id=? AND peer=?").bind(now,id,args[0]).run()
+ }
+ // Only the paired visitor can acknowledge its own current question. A
+ // browser heartbeat is not evidence of delivery or model execution.
+ if(op==='check'&&!runner&&row.ownerLive&&row.sourceId&&row.question&&row.task===d.received&&
+    row.deadline>now&&['page','working','failed','manual'].includes(d.receipt)&&row.receipt!==d.receipt){
+  await db.prepare("UPDATE link_pairings SET receipt=? WHERE id=? AND task=? AND deadline>? "+
+    "AND answer IS NULL AND (receipt IS NULL OR ?<>'page')")
+    .bind(d.receipt,id,row.task,now,d.receipt).run()
+ }
  if(peer&&!runner&&now-row.seen>7000)await db.prepare("UPDATE link_pairings SET seen=? WHERE id=?").bind(now,id).run();
  if(!peer&&now-row.ownerSeen>15000)await db.prepare("UPDATE link_pairings SET ownerSeen=? WHERE id=? AND session=?").bind(now,id,sid).run();
  const phase=!row.peer?'unused':!row.agent?'waiting':row.protocol!==protocol?'protocol':row.deadline>now?(row.answer?'answered':'question'):'ready';
@@ -291,7 +304,7 @@ export async function relay(req:Request,env:any,op:string){
  }
  if(row.sourceId&&(phase==='question'||phase==='answered')){
   out.sourceId=row.sourceId;
-  if(!peer){out.task=row.task;out.deadline=row.deadline}
+  if(!peer){out.task=row.task;out.deadline=row.deadline;if(!runner&&row.receipt)out.receipt=row.receipt}
  }
  if(row.agent)out.version=protocol;
  if(!peer){out.online=!!row.seen&&row.seen>now-30000;out.consumed=row.consumed}

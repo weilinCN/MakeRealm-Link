@@ -100,11 +100,8 @@ def invitation(p, mode, starts, agent_id=None, previous=None):
     before = len(starts)
     center(p)
     p.click('#pairReconnect-' + str(agent_id) if agent_id else '#agentPair')
-    selected(p, previous or 'manual')
+    selected(p, previous or ('manual' if agent_id else 'mention'))
     if not agent_id:
-        shot(p, 'settings-off')
-        p.click('#pairAuto')
-        selected(p, 'mention')
         shot(p, 'settings')
         p.set_viewport_size({'width': 350, 'height': 690})
         p.wait_for_timeout(350)
@@ -113,6 +110,7 @@ def invitation(p, mode, starts, agent_id=None, previous=None):
         p.set_viewport_size(test.VIEW)
         p.click('#pairAuto')
         selected(p, 'manual')
+        shot(p, 'settings-off')
     desired = 'false' if mode == 'manual' else 'true'
     if p.get_attribute('#pairAuto', 'aria-checked') != desired:
         p.click('#pairAuto')
@@ -137,7 +135,7 @@ def invitation(p, mode, starts, agent_id=None, previous=None):
         assert '仅交草稿' in prompt and '30 秒' not in prompt and '启动自动通信' not in prompt
     else:
         scope = '本群成员' if mode == 'mention' else '仅我本人'
-        for phrase in ('自动通信', '30 秒', '5 轮', '90 秒', scope):
+        for phrase in ('自动通信', 'onMention', '5 轮', '90 秒', scope):
             assert phrase in prompt, f'Automatic invitation missing {phrase}'
     if mode == 'mention':
         shot(p, 'invitation')
@@ -240,9 +238,16 @@ def question(r, text):
 
 def answer(r, p, q, source, reply):
     r.fill('#draft', reply)
-    with p.context.expect_event('response', predicate=posted, timeout=24000) as sent:
+    with p.context.expect_event('response', predicate=auto_post, timeout=24000) as sent:
         r.click('#answer')
-    response = sent.value
+    verify_delivery(r, p, q, source, reply, sent.value)
+
+
+def auto_post(response):
+    return posted(response) and bool(response.request.post_data_json.get('autoTask'))
+
+
+def verify_delivery(r, p, q, source, reply, response):
     assert response.ok, response.status
     message = response.json()
     assert message['autoReply'] is True and message['ai'] is True
@@ -313,6 +318,7 @@ def run(browser):
     p.fill('#draft', DRAFT)
     first = send_mention(q, QUESTION, inline=True)
     question(r, QUESTION)
+    expect(p.locator(f"#msg-{first['id']} .replyProgress")).to_contain_text('连接页已收到')
     assert asks == [first['id']]
     shot(r, 'delivery', '.sheet')
     answer(r, p, q, first, ANSWER)
@@ -320,8 +326,44 @@ def run(browser):
     shot(q, 'reply', '#room')
     print('PASS another member @, automatic reply, attribution, quote and draft preservation', flush=True)
 
+    # Only the owner on the bound device edits this assistant. A rename
+    # must keep its existing pairing and must not rewrite old attributions.
+    center(q)
+    expect(q.locator('#pairPersona-' + str(agent))).to_have_count(0)
+    close(q)
+    assert q.evaluate("""async id=>{
+      try{await api('rooms/'+active.id+'/agents',{op:'rename',id,name:'不可更名'});return false}
+      catch(e){return e.status===403}
+    }""",agent)
+    center(p)
+    editor='#pairPersona-'+str(agent)
+    p.click(editor)
+    p.fill('#personaName','映川·剪辑')
+    p.fill('#personaStyle','先说结论')
+    p.select_option('#personaLength','一句话')
+    p.click('#personaSave')
+    p.wait_for_selector(editor)
+    p.click(editor)
+    expect(p.locator('#personaName')).to_have_value('映川·剪辑')
+    expect(p.locator('#personaStyle')).to_have_value('先说结论')
+    assert p.evaluate("id=>LinkReply.persona(id+100).style",agent)==''
+    p.fill('#personaName',AGENT)
+    p.click('#personaSave')
+    p.wait_for_selector(editor)
+    close(p)
+    print('PASS only owner can personalize, rename retained pairing, second agent isolated', flush=True)
+
     pending = send_mention(q, PENDING)
     question(r, PENDING)
+    expect(r.locator('#material')).to_contain_text('先说结论')
+    expect(r.locator('#material')).to_contain_text('一句话')
+    center(p)
+    p.click(editor)
+    p.fill('#personaStyle','')
+    p.select_option('#personaLength','')
+    p.click('#personaSave')
+    p.wait_for_selector(editor)
+    close(p)
     r.fill('#draft', '这条尚未提交，撤销后不应发出。')
     center(p)
     p.click('#pairReconnect-' + str(agent))
@@ -337,15 +379,36 @@ def run(browser):
     expect(r.locator('#stop')).to_be_hidden()
     assert not r.input_value('#draft')
     own, _ = pair(browser, p, url, 'self', agent)
+    # The visitor supplies a local text handler. Do not click or type in the
+    # visitor's answer form. A deferred answer lets us inspect the question.
+    own.evaluate("""reply => {
+        window.mentions = [];
+        const ready = new Promise(resolve => { window.finishReply = resolve });
+        window.unsubscribe = window.MakeRealmLink.onMention(async ({text, signal, deadline}) => {
+            window.mentions.push({text, valid: signal instanceof AbortSignal &&
+                !signal.aborted && Number.isFinite(deadline) && deadline > Date.now()});
+            await ready;
+            return reply;
+        });
+    }""", SELF_ANSWER)
+    assert own.evaluate("typeof window.unsubscribe === 'function'")
     send_mention(q, OTHER)
     test.received(p, OTHER)
     remain_quiet(p, own, asks, [first['id'], pending['id']])
+    assert own.evaluate('window.mentions.length') == 0
     assert posts == [first['id']]
     expect(p.locator('#draft')).to_have_value(DRAFT)
     p.fill('#draft', '')
     mine = send_mention(p, SELF)
-    question(own, SELF)
-    answer(own, p, q, mine, SELF_ANSWER)
+    own.wait_for_function('() => window.mentions.length > 0')
+    assert own.evaluate('window.mentions') == [{'text': SELF, 'valid': True}]
+    expect(own.locator('#material')).to_contain_text(SELF)
+    with p.context.expect_event('response', predicate=auto_post, timeout=24000) as sent:
+        own.evaluate('window.finishReply()')
+    verify_delivery(own, p, q, mine, SELF_ANSWER, sent.value)
+    assert own.evaluate('window.mentions') == [{'text': SELF, 'valid': True}]
+    own.evaluate('window.unsubscribe()')
+    print('PASS visitor listener answered own mention exactly once without a submit click', flush=True)
     print('PASS reconnect cancels pending work; self mode excludes another member', flush=True)
 
     url = invitation(p, 'manual', starts, agent, 'self')
@@ -357,6 +420,9 @@ def run(browser):
     assert starts == ['mention', 'self', 'manual']
     assert posts == [first['id'], mine['id']]
     center(p)
+    p.click('#pairReconnect-' + str(agent))
+    selected(p, 'manual')
+    p.click('#pairSettingsBack')
     p.click('#pairDisconnect-' + str(agent))
     expect(manual.locator('#stop')).to_be_hidden()
     assert not test.errors and not test.blocked, (test.errors, test.blocked)

@@ -83,6 +83,7 @@ def run(browser):
     starts = []
     p.on('request', lambda req: starts.append(True) if req.url == PAIR + 'start' else None)
     url = ui.invitation(p, 'mention', starts)
+    assert '.mention.keep' in url and len(starts) == 1
     r, agent = ui.pair(browser, p, url, 'mention')
     ready(r)
     resume = r.url

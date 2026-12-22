@@ -38,6 +38,9 @@ with sync_playwright() as pw:
  toggle=p.locator('#pairAuto')
  expect(toggle).to_be_visible()
  expect(toggle).to_have_attribute('role','switch')
+ expect(toggle).to_have_attribute('aria-checked','true')
+ expect(p.locator('#replyMode-mention')).to_have_attribute('aria-pressed','true')
+ toggle.click()
  expect(toggle).to_have_attribute('aria-checked','false')
  for control in ('#replyMode-mention','#replyMode-self','#pairLength'):
   expect(p.locator(control)).to_be_hidden()

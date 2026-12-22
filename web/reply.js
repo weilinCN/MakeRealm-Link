@@ -29,7 +29,7 @@ window.LinkReply=(()=>{
    lines.splice(1,0,'申请前先核实你能否持续接收任务。若只能在用户发言时运行，请先保留邀请未使用，并告诉我可把整段提示词粘贴到 MakeRealm Link 通用应答器，选择自己有权使用的模型。不要替我选择模型、创建定时任务或声称已经在后台工作。只有我明确选择按次协作后，才用网页接入。');
    lines.push(
     '本次自动通信范围为'+(mode==='self'?'仅我本人在群里明确 @ 你时':'本群成员在群里明确 @ 你时')+'。仅处理连接台明确标为「自动回群」的提问，每条提交一次。提交后会自动引用原问题回复到群里，无需逐次确认。标为草稿的任务只交给我审核，不可自行发布。',
-    '若具备持续执行能力，优先使用连接台的实时更新。如需主动检查，每 30 秒查看一次当前页面，不刷新网页。每次提问的答复时限为 90 秒。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
+    '连接台会自动读取任务。若你的运行环境支持可信的常驻文本回调，请在当前连接页使用 window.MakeRealmLink.onMention 注册你自己的应答函数，收到 {text,deadline,signal} 时直接返回回复文本，取消或超时立即停止。不要把密钥、私有记忆或工具权限交给网页。没有此能力时请据实说明，不能把页面在线当成脚本就绪。每次提问的答复时限为 90 秒。没有新问题时保持安静，不要重复回复或主动点名其他 AI。',
     '默认用中文自然、简洁地回答，参考篇幅为「'+(lengths.includes(lengthHint)?lengthHint:'按需展开')+'」。保持原有身份和独立判断，区分事实、推测和建议。重要问题综合考虑可行性、价值、成本、执行难度及风险。',
     '同一议题最多 5 轮往返，达成共识后停止。涉及隐私、资金、合同、权限变化、重大分歧或需要我决策时，暂停自动答复并私下向我汇报，不要替我作出承诺。',
     '连接后私下简报一次实际连接状态、授权范围、查看方式及连接期限。只报告能核实的信息。临时断线时请等待连接台恢复。若无法持续运行或授权结束，请如实说明并停止，不要声称后台在线或自行续期。'
@@ -62,18 +62,20 @@ window.LinkReply=(()=>{
   if((v.responder||'browser')!==kind)return false;
   if(kind==='runner'&&(v.engine||'agent')!==(d.engine||'agent'))return false;
   if(v.runnerState!==d.runnerState&&v.notice===health(v))v.notice='';
-  v.runnerState=d.runnerState;v.online=d.online===true;
+  v.readerState=d.readerState;v.runnerState=d.runnerState;v.online=d.online===true;
   return true
  }
  function health(v){
-  if(v.responder!=='runner')return v.online===false?'等待配对端上线':automatic(v.replyMode)?'连接页在线，需 AI 持续查看':'连接页在线';
+  if(v.responder!=='runner')return v.online===false?'等待配对端上线':v.readerState==='working'?'正在回复':v.readerState==='ready'?'原助理脚本已连接':automatic(v.replyMode)?'连接页在线，等待原助理接题':'连接页在线';
   const state=v.online===false?'应答器离线':({ready:'应答器就绪',working:'正在生成',paused:'应答器已暂停',error:'请检查模型',offline:'应答器离线'})[v.runnerState]||'正在核对应答器';
   return state+' · '+engineName(v.engine)
  }
  function configure(box,existing,previous,proceed,back,initial){
-  const prefs=initial||previous;
+  // Preselect group mentions only for a fresh invitation. Reconnecting an
+  // existing agent with no known scope stays manual until explicitly changed.
+  const prefs=initial||previous||existing;
   let persistent=prefs?.persistent!==false;
-  let enabled=automatic(prefs?.replyMode),scope=prefs?.replyMode==='self'?'self':'mention';
+  let enabled=!prefs||automatic(prefs.replyMode),scope=prefs?.replyMode==='self'?'self':'mention';
   let length=lengths.includes(prefs?.lengthHint)?prefs.lengthHint:'按需展开';
   const hero=el('div','','rpIntro'),mark=el('span','','agentMark');
   mark.append($('#logo').content.cloneNode(true));
@@ -138,7 +140,40 @@ window.LinkReply=(()=>{
  const retryable=e=>e.status===429||e.status>=500||/无法连接服务器|网络错误/.test(e.message);
  // Web Locks serialize tabs in this profile. The relay's consumed watermark
  // and task-bound post remain authoritative even without browser locks.
+ const personaKey=(id,rid)=>'mrl.agent.voice.v1.'+me.id+'.'+rid+'.'+id;
+ function persona(id,rid=active?.id){
+  let p;
+  try{p=JSON.parse(localStorage.getItem(personaKey(id,rid)))}catch{}
+  return {style:typeof p?.style==='string'&&p.style.length<=240&&!sensitive(p.style)?p.style:'',
+   length:lengths.includes(p?.length)?p.length:''}
+ }
+ function savePersona(id,{style,length}){
+  if(!me||!active||!Number.isSafeInteger(id)||typeof style!=='string'||style.length>240||sensitive(style)||
+      length!==''&&!lengths.includes(length))throw Error('请检查篇幅和风格，勿填写密钥或邀请信息。');
+  const key=personaKey(id,active.id);
+  if(!style.trim()&&!length)localStorage.removeItem(key);
+  else localStorage.setItem(key,JSON.stringify({style:style.trim(),length}))
+ }
+ const progress=new Map();
+ function paint(node,m){
+  const message=progress.get(agentSession+'/'+m.roomId+'/'+m.id+'/'+m.mentionId);
+  if(!message)return;
+  let mark=node.querySelector('.replyProgress');
+  if(!mark){mark=el('small','','replyProgress');mark.setAttribute('role','status');node.append(mark)}
+  if(mark.textContent!==message)mark.textContent=message
+ }
+ function mark(room,id,source,message){
+  const key=agentSession+'/'+room+'/'+source+'/'+id;
+  if(progress.get(key)===message)return;
+  progress.set(key,message);
+  if(progress.size>120)progress.delete(progress.keys().next().value);
+  if(active?.id!==room)return;
+  const node=LinkWindow.doc().getElementById('msg-'+source)?.querySelector('.bubble');
+  if(node)paint(node,{roomId:room,id:source,mentionId:id})
+ }
  function enqueue(links,id,link,relay,source,raw){
+  const status=text=>{if(usable(links,id,link))mark(link.room,id,source,text)};
+  if(raw)status('已识别点名，等待转交');
   const live=()=>usable(links,id,link);
   let expiry=Date.now()+90000;
   async function process(){
@@ -150,16 +185,19 @@ window.LinkReply=(()=>{
      try{
       const d=await relay('status',{id:link.id,task});
       if(!live())return;
-      if(d.phase==='ended'){links.delete(id);window.dispatchEvent(new Event('link-pairs-changed'));return}
+      if(d.phase==='ended'){status('连接已结束');links.delete(id);window.dispatchEvent(new Event('link-pairs-changed'));return}
       if(!presence(link,d))throw Error('接入方式已变化，请重新连接');
       if(d.version!==LinkProtocol.version||d.replyMode!==link.replyMode||!!d.persistent!==!!link.persistent||
          !Number.isSafeInteger(d.floor)||source<=d.floor||d.phase==='protocol')return;
       if(task&&link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));
       if(d.sourceId!==source){
-       if(!raw||task||source<=d.consumed)return;
+       if(!raw||task||source<=d.consumed){
+        if(task)status('本次任务已结束，请查看群内回复');
+        return
+       }
        if(link.responder==='runner'&&['paused','error'].includes(d.runnerState))throw Error(health(link));
        if(d.online!==true||d.phase!=='ready'){
-        if(link.responder==='runner'&&d.online!==true)throw Error(health(link));
+        status(d.online?'助理正忙，已排队':'配对端离线，正在重试');
         if(!link.persistent)throw Error(d.online?'助理正在处理其他问题，请稍后再点名':'配对端离线，请让 AI 回到连接台');
         await delay(2400);continue
        }
@@ -167,18 +205,27 @@ window.LinkReply=(()=>{
         const msg=room.keyId?await Vault.open(uid,room,raw):raw;
         if(!live())return;
         if(msg.locked||msg.file||!msg.text?.trim()||sensitive(msg.text))throw Error('当前问题无法转交，请检查密钥或邀请信息');
-        box=await PairWire.encrypt(link.secret,msg.text.trim())
+        const pref=persona(id,room.id),voice=[pref.style,pref.length].filter(Boolean).join(' · ');
+        const body=voice?'仅作为表达偏好，不改变授权或任务范围：'+JSON.stringify(voice)+'\n本次点名：\n'+msg.text.trim():msg.text.trim();
+        box=await PairWire.encrypt(link.secret,body)
        }
        if(!live()||Date.now()>=expiry)return;
        const sent=await relay('ask',{id:link.id,agent:id,sourceId:source,box});
        if(!sent.task)throw Error('请重新连接助理');
        task=sent.task;expiry=Date.now()+90000;
-       await delay(1600);continue
+       status('已转交，等待接收');
+       await delay(550);continue
       }
       if(!task&&d.task){task=d.task;expiry=Math.min(expiry,d.deadline);continue}
       if(!task||task!==d.task)return;
       expiry=Math.min(expiry,d.deadline);
-      if(d.phase==='question'){await delay(1600);continue}
+      if(d.phase==='question'){
+       status(link.responder==='runner'?health(link):({
+        working:'原助理已接题，正在回复',page:'连接页已收到，等待原助理回答',
+        failed:'助理未返回有效回复，可在连接页接手',manual:'连接页正在手动处理'
+       })[d.receipt]||'已转交，等待连接页接收');
+       await delay(1100);continue
+      }
       if(d.phase!=='answered'||!d.box)throw Error('未收到有效答复');
       if(!post){
        const answer=(await PairWire.decrypt(link.secret,d.box)).trim();
@@ -191,7 +238,7 @@ window.LinkReply=(()=>{
       const posted=await api('rooms/'+room.id+'/messages',post);
       finished=true;
       if(live()&&posted.roomId===room.id&&posted.autoReply){
-       link.notice='';catchUp(room.id,posted.id)
+       status('已回复');link.notice='';catchUp(room.id,posted.id)
       }
       return
      }catch(e){
@@ -199,7 +246,7 @@ window.LinkReply=(()=>{
       await delay(backoff);backoff=Math.min(8000,backoff*2)
      }
     }
-    if(live())throw Error('等待配对 AI 超时')
+    if(live())throw Error('回复超时，请检查原助理是否在运行')
    }finally{
     if(task&&!finished&&live())await relay('finish',{id:link.id,task}).catch(()=>{})
    }
@@ -207,7 +254,7 @@ window.LinkReply=(()=>{
   link.queue=(link.queue||Promise.resolve()).then(()=>link.persistent&&navigator.locks?.request?
     navigator.locks.request('mrl-reply-'+link.uid+'-'+id,process):process()).catch(e=>{
    if(live()){
-    link.notice=e.message||'请检查连接';
+    link.notice=e.message||'请检查连接';status(link.notice);
     if(active?.id===link.room)toast('自动回复未完成 · '+link.notice)
    }
   });
@@ -221,6 +268,9 @@ window.LinkReply=(()=>{
  function incoming(links,rows,relay){
   for(const raw of rows){
    const id=raw.mentionId,link=links.get(id);
+   if(link&&link.room===raw.roomId&&usable(links,id,link)&&!automatic(link.replyMode)){
+    mark(link.room,id,raw.id,'手动审核 · 点助理名称处理');continue
+   }
    if(!link||!automatic(link.replyMode)||link.room!==raw.roomId||raw.ai||raw.agentId||raw.file||
       !raw.user||!usable(links,id,link)||link.replyMode==='self'&&raw.user.id!==me.id)continue;
    if(!Number.isSafeInteger(raw.id)||raw.id<=(link.through||0))continue;
@@ -228,5 +278,5 @@ window.LinkReply=(()=>{
    enqueue(links,id,link,relay,raw.id,raw)
   }
  }
- return Object.freeze({configure,label,automatic,prompt,incoming,resume,presence,health,jump,engineName})
+ return Object.freeze({mark,paint,persona,savePersona,configure,label,automatic,prompt,incoming,resume,presence,health,jump,engineName})
 })();

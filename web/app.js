@@ -322,6 +322,8 @@ function catchUp(id,lastId){
    const rows=[...unique.values()].sort((a,b)=>a.id-b.id);
    if(!rows.length)throw Error('未能同步消息');
    // The history API returns ascending IDs. Commit each page independently.
+   // Dispatch the ordered delta independently of the visible conversation.
+   LinkAgents.incoming(rows);
    if(active?.id===id)await displayBatch(rows);
    if(inbox.get(id)!==p)return;
    const old=stored(p.key);
@@ -331,7 +333,6 @@ function catchUp(id,lastId){
     p.through=m.id
    }
    p.delay=0;saveCursor(p);
-   LinkAgents.incoming(rows);
    const last=rows.at(-1);
    if((previews.get(id)?.id||0)<last.id)previews.set(id,last);
    nav();if(active?.id===id)scheduleRead();
@@ -375,7 +376,7 @@ function syncCloud(){
    }
    // One slow room must not stall another room's polling or progress.
    for(const {id,lastId} of current.values())catchUp(id,lastId);
-   previous=current;connection(true);delay=LinkWindow.doc().hidden?12000:active?1300:2900
+   previous=current;connection(true);delay=LinkAgents.listening()?1100:LinkWindow.doc().hidden?12000:active?1300:2900
   }catch{
    if(stopped)return;
    connection(false);delay=Math.min(30000,Math.max(2300,delay*2))
@@ -1190,6 +1191,7 @@ $('#composer').onsubmit=async e=>{
   if(s.cancelled)throw Error('已取消，附件仍在草稿中');
   const m=await(file?upload(path,payload,s,file):api(path,payload));
   if(states.get(room)!==s)return;
+  if(cloud&&m.mentionId){LinkAgents.sent(m,s.mention);catchUp(room,m.id)}
   await receive(m);states.delete(room);
   if(active?.id===room&&!$('#lookup').hidden){LinkReading.close();bottom()}
  }catch(err){

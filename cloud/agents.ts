@@ -69,6 +69,8 @@ const pairColumns=[
   "ownerSeen INTEGER",
   "originSession TEXT",
   "responder TEXT NOT NULL DEFAULT 'browser' CHECK(responder IN ('browser','runner'))",
+  "receipt TEXT",
+  "readerSeen INTEGER",
   "runnerState TEXT CHECK(runnerState IN ('ready','working','paused','error'))",
   "engine TEXT CHECK(engine IS NULL OR (responder='runner' AND engine IN ('local','cloud','agent')))"
 ];
@@ -80,7 +82,7 @@ const pairingSchema=`CREATE TABLE IF NOT EXISTS link_pairings (
 )`;
 const dbError=(e:unknown)=>String(e)+' '+String((e as any)?.cause);
 export async function ensurePairings(db:any){
-  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession,responder,runnerState,engine FROM link_pairings LIMIT 1").first()}
+  try{await db.prepare("SELECT protocol,replyMode,floor,consumed,sourceId,persistent,ownerSeen,originSession,responder,runnerState,engine,receipt,readerSeen FROM link_pairings LIMIT 1").first()}
   catch(e){
     if(dbError(e).includes('no such table')){await db.prepare(pairingSchema).run();return}
     if(!dbError(e).includes('no such column'))throw e;
@@ -166,7 +168,7 @@ async function roster(db:any,rid:number,uid:number,proof:string){
   // may report readiness, and even that is a self-report, not a model probe.
   const {results}=await db.prepare(`SELECT COALESCE(p.policy,'mention') policy,
     a.id,a.name,a.owner,a.provider,(a.owner=? AND a.device=?) mineHere,
-    peer.replyMode,peer.responder,peer.runnerState,peer.engine
+    peer.replyMode,peer.responder,peer.runnerState,peer.engine,peer.readerSeen,peer.receipt,peer.deadline
     FROM members m LEFT JOIN agent_policy p ON p.rid=m.rid
     LEFT JOIN room_agents a ON a.rid=m.rid
     LEFT JOIN link_pairings peer ON a.provider='paired' AND COALESCE(p.policy,'mention')<>'off' AND peer.id=(
@@ -180,8 +182,8 @@ async function roster(db:any,rid:number,uid:number,proof:string){
     WHERE m.rid=? AND m.uid=? ORDER BY a.id`).bind(uid,proof,protocol,now,now-30000,Math.floor(now/1000),now-60000,rid,uid).all();
   if(!results.length)fail("你不在这个群聊中",403);
   return {policy:results[0].policy,agents:results.filter((a:any)=>a.id!=null)
-    .map(({id,name,owner,provider,mineHere,replyMode,responder,runnerState,engine}:any)=>({id,name,owner,provider,mineHere:!!mineHere,
-      ...(replyMode?{replyMode,responder,engine:responderEngine({responder,engine}),runnerState:responder==='runner'?runnerState:null}:{})}))};
+    .map(({id,name,owner,provider,mineHere,replyMode,responder,runnerState,engine,readerSeen,receipt,deadline}:any)=>({id,name,owner,provider,mineHere:!!mineHere,
+      ...(replyMode?{replyMode,responder,...(responder==='browser'&&readerSeen>now-30000?{readerState:deadline>now&&receipt==='working'?'working':'ready'}:{}),engine:responderEngine({responder,engine}),runnerState:responder==='runner'?runnerState:null}:{})}))};
 }
 export async function roomAgents(req:Request,db:any,rid:number,uid:number){
   if(!Number.isSafeInteger(rid)||rid<1)fail("群聊编号无效");
@@ -196,11 +198,20 @@ export async function roomAgents(req:Request,db:any,rid:number,uid:number){
   if(!d||typeof d!=="object"||Array.isArray(d))fail("请检查提交内容");
   await limit(db,"agents:"+uid,40);
   let raw=current,joinedId:number|undefined;
-  if(d.op==="join"){
+  if(d.op==="join"||d.op==="rename"){
     if(before.policy==="off")fail("群主已关闭 AI 参与",403);
     const name=typeof d.name==="string"?d.name.normalize("NFC").trim():"";
     if(!name||[...name].length>32||/[\p{C}\p{Zl}\p{Zp}]/u.test(name)||!/[\p{L}\p{N}\p{S}]/u.test(name))
       fail("请为 AI 设置 1–32 个可见字符的名称");
+    if(d.op==="rename"){
+      const id=actorId(d.id);
+      if(!id||!current)fail("请在助理所属设备上设置名称",403);
+      const row=await db.prepare(`UPDATE OR IGNORE room_agents SET name=? WHERE id=? AND rid=? AND owner=?
+        AND device=? AND provider='paired' AND ${access} AND ${enabled} RETURNING id`)
+        .bind(name,id,rid,uid,digest(current,uid,rid),rid,uid,rid).first();
+      if(!row)fail("请核对设备、助理归属和名称是否重复",403);
+      return Response.json(await roster(db,rid,uid,digest(current,uid,rid)))
+    }
     if(!["codex","deepseek","openai","paired"].includes(d.provider))fail("请选择已支持的 AI 服务");
     if(!raw)raw=randomBytes(32).toString("hex");
     const row=await db.prepare(`INSERT INTO room_agents(rid,owner,device,name,provider)

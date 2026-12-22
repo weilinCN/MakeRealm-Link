@@ -76,6 +76,66 @@ window.LinkAgents=(()=>{
   caption.textContent=LinkReply.label(v.replyMode)+' · '+(v.persistent?'长期':'约 '+Math.max(1,Math.ceil((v.expires-Date.now())/60000))+' 分钟')+' · '+state;
   if(v.notice&&v.notice!==state)caption.append(' · '+v.notice)
  }
+ function personaEditor(a){
+  if(!active||!me||a.owner!==me.id||!a.mineHere||a.provider!=='paired')return;
+  const saved=LinkReply.persona(a.id);
+  const nameLabel=el('label','群内名称'),name=el('input');
+  name.id='personaName';nameLabel.htmlFor=name.id;name.maxLength=64;name.value=a.name;name.autocomplete='off';
+  const {box,alive}=view('自动回复偏好');
+  box.classList.add('agentPersona');
+  const identity=label(a);
+  identity.querySelector('p').textContent='我的助理 · '+active.name+' · 此设备';
+  const heading=el('div','','personaHeading'),caption=el('label','回复风格'),counter=el('span');
+  const style=el('textarea');
+  style.id='personaStyle';caption.htmlFor=style.id;
+  style.rows=4;style.maxLength=240;style.spellcheck=false;style.autocomplete='off';
+  style.placeholder='例如，先给结论，再用两三句话解释。遇到不确定的地方先提问。';
+  style.value=saved.style||'';
+  const count=()=>{counter.textContent=style.value.length+' / '+style.maxLength};
+  style.oninput=count;count();
+  heading.append(caption,counter);
+  const length=el('select'),lengthLabel=el('label','参考篇幅');
+  length.id='personaLength';lengthLabel.htmlFor=length.id;
+  length.add(new Option('跟随连接设置',''));
+  for(const item of ['一句话','约 120 字','按需展开'])length.add(new Option(item,item));
+  length.value=saved.length||'';
+  const sizeRow=el('div','','personaHeading');sizeRow.append(lengthLabel,length);
+  const hint=note('名称对全群可见。风格和篇幅保存在本机，按账号、群聊和助理区分。新的点名符合自动回复授权时，这些偏好会随问题发给配对 AI。请勿填写隐私或密钥。');
+  hint.id='personaNotice';style.setAttribute('aria-describedby',hint.id);
+  const error=note('');error.setAttribute('role','alert');error.hidden=true;
+  const save=action('保存偏好',async()=>{
+   if(!alive())return;
+   try{
+    const roster=await load();
+    if(!alive())return;
+    if(roster.policy==='off'||!roster.agents.some(x=>x.id===a.id&&x.owner===me.id&&x.mineHere&&x.provider==='paired'))
+     throw Error('助理或权限已变化，请返回重新确认。');
+    const displayName=name.value.trim().normalize('NFC');
+    if(!displayName||[...displayName].length>32||LinkProtocol.hasInvitation(displayName))throw Error('请填写 1 至 32 个字符的群内名称。');
+    if(displayName!==a.name){
+     await load({op:'rename',id:a.id,name:displayName});
+     if(!alive())return;
+     const link=links.get(a.id);if(link)link.name=displayName
+    }
+    LinkReply.savePersona(a.id,{style:style.value.trim(),length:length.value});
+    center();toast('已保存「'+displayName+'」的自动回复偏好')
+   }catch(e){if(alive()){error.hidden=false;error.textContent=e.message||'保存失败，请重试。'}}
+  },'personaSave');
+  const actions=el('div','','rpActions');
+  actions.append(button('取消',center,'','agentText'),save);
+  box.append(identity,nameLabel,name,heading,style,sizeRow,hint,error);
+  const link=links.get(a.id);
+  if(link?.responder==='browser'&&link.persistent){
+   const help=el('details','','assistGuidelines');
+   help.append(el('summary','原助理还没有接题？'),note('把说明交给原助理。它需要能运行脚本，并保持配对页在线。'),action('复制接题说明',async()=>{
+    if(!alive()||links.get(a.id)!==link)throw Error('请重新确认连接');
+    await navigator.clipboard.writeText('请沿用你控制的 MakeRealm Link 原配对页，按 https://github.com/weilinCN/MakeRealm-Link/blob/main/RESPONDER.md 接入原助理自动接题脚本。只在已有授权内回复点名，使用你自己的纯文本应答能力，不调用工具，不共享私人记忆，不复制配对凭据。若无法持续运行回调，请如实说明。');
+    if(alive())toast('已复制接题说明，未包含配对凭据')
+   },'copyReaderGuide','agentText'));
+   box.append(help)
+  }
+  box.append(actions)
+ }
  async function center(){
   if(!me)return;
   const {box,alive}=view('我的助理与权限');
@@ -118,6 +178,14 @@ window.LinkAgents=(()=>{
      const v=links.get(a.id),caption=cell.querySelector('p');
      caption.dataset.pairAgent=String(a.id);
      if(v)pairCaption(caption,v);else caption.textContent='未连接 · 此设备';
+     if(!locked&&a.owner===me.id){
+      const by=cell.querySelector('.agentBy'),name=by.querySelector('b');
+      const heading=el('div','','personaHeading');
+      const edit=button('回复偏好',()=>{if(alive())personaEditor(a)},'pairPersona-'+a.id,'agentText');
+      edit.setAttribute('aria-label','设置我的助理「'+a.name+'」的回复偏好');
+      heading.append(name,edit);by.prepend(heading);
+      by.insertBefore(el('span','我的助理 · 此设备','personaOwner'),caption)
+     }
      if(!locked)cell.append(button(v?'修改并重连':'重连',()=>pair(a),'pairReconnect-'+a.id,'agentText'));
      if(v)cell.append(action('断开',async()=>{
       if(links.get(a.id)!==v)return center();
@@ -190,7 +258,7 @@ window.LinkAgents=(()=>{
  function describe(a){
   if(a.replyMode==='self'&&a.owner!==me.id)return '只回应助理主人';
   if(a.responder==='runner')return LinkReply.health(a);
-  if(a.responder==='browser'&&LinkReply.automatic(a.replyMode))return '连接页在线，需 AI 持续查看';
+  if(a.responder==='browser'&&LinkReply.automatic(a.replyMode))return '自动回群 · '+LinkReply.health(a);
   return a.replyMode?LinkReply.label(a.replyMode):a.provider==='paired'?'自动回复未就绪':'手动审核'
  }
  function suggest(){
@@ -234,7 +302,7 @@ window.LinkAgents=(()=>{
   const s=state();
   if(s.busy||s.file)return toast('请先处理正在发送的消息或附件');
   if(s.ai&&!confirm('将当前文字改为你向助理提出的问题？'))return;
-  delete s.agent;s.ai=false;s.mention={id:a.id,name:a.name,mode:describe(a)};s.nonce=null;s.packet=null;
+  delete s.agent;s.ai=false;s.mention={id:a.id,name:a.name,mode:describe(a),owner:a.owner,provider:a.provider};s.nonce=null;s.packet=null;
   dlg.close();editor();draft.focus()
  }
  async function choose(){
@@ -260,7 +328,7 @@ window.LinkAgents=(()=>{
    if(!a.mineHere)return toast(a.owner===me.id?'请在绑定的设备上处理':a.replyMode?LinkReply.label(a.replyMode)+' · 由 '+who(a)+' 管理':'由 '+who(a)+' 管理，暂未确认自动回复状态');
    Assist.open(a.id,m.text,null,{replyTo:m})
   },'','agentCallout');
-  b.dataset.mention=String(m.mentionId);b.title='查看这条提问';bubble.prepend(b)
+  b.dataset.mention=String(m.mentionId);b.title='查看这条提问';bubble.prepend(b);LinkReply.paint(bubble,m)
  }
  function attribution(s){
   dismiss();
@@ -577,9 +645,18 @@ window.LinkAgents=(()=>{
   })
  }
  function incoming(rows){
-  if(!cloud||!rows.some(r=>r.mentionId))return;
+  if(!cloud)return;
+  for(const m of rows)if(m.autoReply&&m.replyId&&m.agentId)
+   LinkReply.mark(m.roomId,m.agentId,m.replyId,'已回复');
+  if(!rows.some(r=>r.mentionId))return;
   const session=agentSession;
   keeper.ready().then(()=>{if(session===agentSession)LinkReply.incoming(links,rows,relay)})
  }
- return Object.freeze({incoming,start:keeper.start,init,reset,enter,attribution,identify,address,ask,publicDraft,status,center,load,pair})
+ function sent(m,target){
+  if(!m.mentionId||m.mentionId!==target?.id)return;
+  if(target.owner!==me.id||target.provider!=='paired'||!links.has(m.mentionId))
+   LinkReply.mark(m.roomId,m.mentionId,m.id,target.mode||'已发到群内')
+ }
+ const listening=()=>[...links.values()].some(v=>v.session===agentSession&&v.accepted&&LinkReply.automatic(v.replyMode));
+ return Object.freeze({incoming,sent,listening,start:keeper.start,init,reset,enter,attribution,identify,address,ask,publicDraft,status,center,load,pair})
 })();

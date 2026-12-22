@@ -25,6 +25,46 @@
   question:['收到群内点名','仅回答这条消息。涉及隐私、承诺或决策时，请暂停并交由邀请方处理。'],
   answered:['回复已提交','邀请方设备将尝试发回原群。是否送达请以群内记录为准。']
  };
+ // A callback belongs to this one visitor page. Neither message text nor a
+ // remote command can register code, choose an endpoint or change permissions.
+ let reader=null,job=null,handled='',receipt='',edited=false;
+ function abortJob(){
+  const old=job;job=null;old?.abort()
+ }
+ function attach(fn,drafts){
+  if(typeof fn!=='function'||reader||stopped)throw Error('请使用一个有效的助理接收器');
+  const identity={fn,drafts};reader=identity;
+  describe();dispatch();
+  return ()=>{if(reader===identity){
+   reader=null;
+   if(job){abortJob();receipt='manual'}
+   describe()
+  }}
+ }
+ Object.defineProperty(window,'MakeRealmLink',{value:Object.freeze({
+  onMention:fn=>attach(fn,false),onRequest:fn=>attach(fn,true)
+ })});
+ function dispatch(){
+  if(!reader||!accepted||stopped||offline||phase!=='question'||!task||task===handled||
+     edited||$('draft').value||deadline<=Date.now()||(!sourceId&&!reader.drafts))return;
+  const id=task,adapter=reader,ctrl=new AbortController(),auto=!!sourceId;
+  if(auto&&replyMode==='manual')return;
+  handled=id;job=ctrl;receipt='working';
+  const valid=()=>!ctrl.signal.aborted&&reader===adapter&&task===id&&job===ctrl&&!stopped&&
+   !edited&&!$('draft').value&&!offline&&accepted&&phase==='question'&&Date.now()<deadline;
+  const input=Object.freeze({text:$('material').textContent,delivery:auto?'reply':'draft',deadline,signal:ctrl.signal});
+  notice('原助理已接题，正在处理。输入文字可切回手动。');
+  Promise.resolve().then(()=>valid()?adapter.fn(input):null).then(async result=>{
+   if(!valid())return;
+   if(typeof result!=='string'||!result.trim()||result.trim().length>4000||
+      LinkProtocol.hasInvitation(result))throw Error();
+   if(!await current()||!valid())return;
+   job=null;$('draft').value=result.trim();count();await submit()
+  }).catch(()=>{
+   if(!valid())return;
+   job=null;receipt='failed';notice('原助理没有返回有效文字，请手动接手。',true)
+  })
+ }
  const controllers=new Set();
  const labels={
   verifying:['正在恢复连接','正在核对邀请方的授权和连接状态。'],
@@ -45,6 +85,7 @@
   if(output.textContent!==message)output.textContent=message
  }
  function clearQuestion(){
+  abortJob();receipt='';edited=false;
   task='';sourceId=0;deadline=0;$('material').textContent='';$('draft').value='';count()
  }
  function end(title='连接已结束',description='本页已停止接收提问。再次连接时，请使用新的邀请链接。'){
@@ -199,6 +240,12 @@
   if(!labels[phase])return;
   const auto=phase==='ready'?replyMode!=='manual':phase==='answered'?lastAutomatic:!!sourceId;
   const [name,description]=auto&&automatic[phase]||labels[phase];
+  if(!offline&&phase==='ready'){
+   heading(reader?'自动读取中 · 助理已接入':'已连接',reader?
+    (auto?'收到授权点名后调用原助理并自动回群。':'只接收邀请方提交的草稿任务。'):
+    '自动读取中。未检测到回复脚本，需原助理主动回答。');
+   return
+  }
   heading(offline?(navigator.onLine?'正在重新连接':'等待网络恢复'):name,description)
  }
  function connection(lost){
@@ -218,7 +265,7 @@
   clearTimeout(timer);
   if(!pass||stopped||busy)return;
   const idle=persistent&&['ready','away','paused'].includes(phase);
-  timer=setTimeout(check,failures?Math.min(45000,1800*2**failures):document.hidden?10000:idle?4500:2200)
+  timer=setTimeout(check,failures?Math.min(45000,1800*2**failures):accepted&&phase==='ready'?(replyMode==='manual'?2200:1200):phase==='question'?1400:document.hidden?5000:idle?3200:1800)
  }
  function setBusy(on,submitting=false){
   busy=on;active=on&&submitting;
@@ -243,7 +290,8 @@
   clearTimeout(timer);setBusy(true);
   try{
    if(!await current())return;
-   const data=await post('check',{pass});
+   const ack=sourceId&&task&&receipt?{received:task,receipt}:{};
+   const data=await post('check',{pass,...ack,...(reader&&accepted?{reader:true}:{})});
    if(stopped)return;
    if(data.phase==='ended'){ended();return}
    if(!matches(data))return changed();
@@ -279,6 +327,7 @@
      clearQuestion();task=data.task;sourceId=source;
      deadline=Number.isSafeInteger(data.deadline)?data.deadline:Date.now()+90000;
      if(!tick()||task!==data.task)return;
+     receipt='page';
      $('material').textContent=text;
      $('material').scrollTop=0
     }
@@ -288,7 +337,8 @@
    else if(phase==='question'&&data.phase==='ready')notice('上一条提问已结束，未提交的文字已清除。');
    else if(phase!==data.phase||fresh)notice();
    else if(manual)notice('已刷新，当前状态未改变。');
-   show(data.phase,fresh)
+   show(data.phase,fresh);
+   if(data.phase==='question')dispatch()
   }catch(e){handle(e)}
   finally{
    const requested=queued;queued='';setBusy(false);
@@ -364,7 +414,7 @@
   }finally{setBusy(false);schedule()}
  }
  $('answer').onclick=submit;
- $('draft').oninput=count;
+ $('draft').oninput=()=>{edited=true;abortJob();receipt='manual';count()};
  $('refresh').onclick=()=>check(true);
  $('declineProtocol').onclick=()=>disconnect('已拒绝并断开');
  $('stop').onclick=()=>disconnect();

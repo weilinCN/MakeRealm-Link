@@ -219,3 +219,19 @@ dialog:has(.agentCenter){width:min(520px,calc(100vw - 24px))}
 .rpTransport .agentText{justify-self:end;font-size:13px;padding:0}
 @media(max-width:389px){.rpTransport:not([hidden]){grid-template-columns:1fr}.rpTransport .agentText{justify-self:start}}
 #pairEngine{padding:12px 15px;color:var(--fg);background:var(--chip);border-radius:16px}
+.agentSheet .personaHeading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.agentRoster .agentBy:has(.personaHeading){grid-template-columns:minmax(0,1fr)}
+.agentRoster .personaHeading b{min-width:0}
+.agentRoster .personaHeading button{flex:none}
+.agentRoster .personaOwner,.agentPersona .personaHeading span{font-size:.775rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.agentPersona>.agentMember{padding:0 0 13px;border-bottom:1px solid var(--line)}
+.agentPersona #personaStyle{margin-top:-7px;resize:vertical;min-height:105px;max-height:32dvh;line-height:1.6;font-size:.94rem}
+.agentPersona #personaLength{width:auto;max-width:65%;font-size:.88rem;border-radius:16px}
+.agentPersona [role=alert]{color:var(--danger,currentColor)}
+.agentPersona .rpActions{border-top:1px solid var(--line);padding-top:13px}
+@media(max-width:410px){
+ .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])){display:grid;grid-template-columns:1fr auto auto;gap:4px 12px}
+ .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])) .agentBy{grid-column:1/-1}
+ .agentRoster .agentMember:has(.personaHeading):not(:has([id^=pairDisconnect])) .agentBadge{display:none}
+}
+.item .bubble .replyProgress{display:block;margin-top:5px;font-size:.75rem;line-height:1.45;letter-spacing:0;color:inherit;opacity:.75;font-weight:450;overflow-wrap:anywhere}
